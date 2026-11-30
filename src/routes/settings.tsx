@@ -11,6 +11,8 @@ import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { api, errorMessage } from '@/lib/api'
 import type { Settings } from '@/lib/types'
+import { checkForUpdate } from '@/lib/updater'
+import { useAppVersion } from '@/lib/use-version'
 
 export const Route = createFileRoute('/settings')({ component: SettingsPage })
 
@@ -19,6 +21,8 @@ function SettingsPage() {
   const [draft, setDraft] = useState<Settings | null>(null)
   const [saving, setSaving] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [checking, setChecking] = useState(false)
+  const version = useAppVersion()
 
   useEffect(() => {
     api.getSettings().then(
@@ -160,6 +164,24 @@ function SettingsPage() {
               checked={draft.minimize_to_tray}
               onChange={(v) => set({ minimize_to_tray: v })}
             />
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <Label>Version {version ?? 'dev'}</Label>
+                <p className="text-xs text-muted-foreground">Updates are checked on startup and installed in place.</p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={checking}
+                onClick={async () => {
+                  setChecking(true)
+                  await checkForUpdate({ quiet: false })
+                  setChecking(false)
+                }}
+              >
+                {checking ? 'Checking…' : 'Check for updates'}
+              </Button>
+            </div>
           </Section>
         </div>
       </div>

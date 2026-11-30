@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { Settings2, Users } from 'lucide-react'
 
 import { Logo } from '@/components/logo'
+import { useAppVersion } from '@/lib/use-version'
 
 const NAV = [
   { to: '/', label: 'Accounts', icon: Users },
@@ -9,6 +10,7 @@ const NAV = [
 ] as const
 
 export function AppSidebar() {
+  const version = useAppVersion()
   return (
     <aside className="flex w-52 shrink-0 flex-col border-r bg-background">
       <div className="px-4 pt-5 pb-5">
@@ -27,7 +29,9 @@ export function AppSidebar() {
           </Link>
         ))}
       </nav>
-      <div className="mt-auto border-t px-4 py-3 text-xs text-muted-foreground">v0.1.0 · local only</div>
+      <div className="mt-auto border-t px-4 py-3 text-xs text-muted-foreground">
+        {version ? `v${version}` : 'dev'} · local only
+      </div>
     </aside>
   )
 }

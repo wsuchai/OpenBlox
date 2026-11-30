@@ -9,6 +9,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { accounts } from '@/lib/accounts-store'
 import { on } from '@/lib/api'
+import { checkForUpdate } from '@/lib/updater'
 import appCss from '../styles.css?url'
 
 export const Route = createRootRoute({
@@ -45,6 +46,8 @@ function RootLayout() {
     const off = on('app:error', (e) => toast.error(e.message))
     off.catch(() => {}) // no Tauri backend (plain browser preview)
     accounts.listen().catch(() => {})
+    // Quiet check on startup; only speaks up when an update exists.
+    if (import.meta.env.PROD) checkForUpdate({ quiet: true })
     return () => {
       off.then((f) => f()).catch(() => {})
     }

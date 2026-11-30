@@ -1,7 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: core IPC and events only. Roblox links are opened from Rust, not the UI.",
-  "windows": ["main"],
-  "permissions": ["core:default"]
+  "description": "Main window: core IPC and events, plus checking/installing app updates and restarting after one. Roblox links are opened from Rust, not the UI.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "updater:default",
+    "process:allow-restart"
+  ]
 }
