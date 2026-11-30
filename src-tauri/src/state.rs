@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
@@ -11,7 +12,7 @@ use crate::paths::AppDirs;
 use crate::queue::launcher::{Launcher, Os, Progress, Sink};
 use crate::queue::process;
 use crate::roblox::http::HttpRoblox;
-use crate::roblox::RobloxApi;
+use crate::roblox::{player, RobloxApi};
 use crate::store::db::Db;
 use crate::store::models::RunState;
 use crate::win::mutex::SingletonGuard;
@@ -32,7 +33,10 @@ impl AppState {
         let launcher = Launcher::new(
             roblox.clone(),
             db.clone(),
-            Arc::new(TauriOs(app.clone())),
+            Arc::new(TauriOs {
+                app: app.clone(),
+                db: db.clone(),
+            }),
             Arc::new(TauriSink(app)),
         );
         Ok(AppState {
@@ -44,11 +48,37 @@ impl AppState {
     }
 }
 
-struct TauriOs(AppHandle);
+struct TauriOs {
+    app: AppHandle,
+    db: Arc<Mutex<Db>>,
+}
 
 impl Os for TauriOs {
+    /// Runs RobloxPlayerBeta.exe with the URI when a player is known; otherwise lets Windows open
+    /// the `roblox-player:` link (which may start a third-party launcher).
     fn open_uri(&self, uri: &str) -> Result<(), String> {
-        self.0
+        let s = self.db.lock().unwrap().get_settings().unwrap_or_default();
+        if !s.launch_via_protocol {
+            let mut known = process::roblox_exes();
+            known.extend(s.last_player_path.iter().map(PathBuf::from));
+            let configured = s.player_path.as_deref().map(Path::new);
+            if let Some(exe) = player::choose(configured, &known, &player::official_installs()) {
+                tracing::info!(exe = %exe.display(), "launching player directly");
+                let mut cmd = std::process::Command::new(&exe);
+                if let Some(dir) = exe.parent() {
+                    cmd.current_dir(dir);
+                }
+                return cmd
+                    .arg(uri)
+                    .spawn()
+                    .map(drop)
+                    .map_err(|e| format!("{}: {e}", exe.display()));
+            }
+            tracing::info!(
+                "no RobloxPlayerBeta.exe found; falling back to the roblox-player: handler"
+            );
+        }
+        self.app
             .opener()
             .open_url(uri, None::<&str>)
             .map_err(|e| e.to_string())

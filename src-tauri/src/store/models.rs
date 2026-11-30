@@ -111,6 +111,12 @@ pub struct Settings {
     pub singleton_names: Vec<String>,
     /// Closing the window hides OpenBlox to the tray instead of quitting.
     pub minimize_to_tray: bool,
+    /// RobloxPlayerBeta.exe chosen by the user. Wins over detection.
+    pub player_path: Option<String>,
+    /// Last player exe seen running; used when no client is open.
+    pub last_player_path: Option<String>,
+    /// Open `roblox-player:` links through Windows instead of running the player directly.
+    pub launch_via_protocol: bool,
 }
 
 impl Default for Settings {
@@ -127,6 +133,9 @@ impl Default for Settings {
             windows: WindowSettings::default(),
             ram_trim: RamTrim::default(),
             minimize_to_tray: true,
+            player_path: None,
+            last_player_path: None,
+            launch_via_protocol: false,
             singleton_names: vec![
                 "ROBLOX_singletonMutex".into(),
                 "ROBLOX_singletonEvent".into(),

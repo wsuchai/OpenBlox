@@ -64,7 +64,14 @@ pub fn run() {
                     let _ = tauri::async_runtime::spawn_blocking(move || {
                         l.poll();
                         let settings = db.lock().unwrap().get_settings().unwrap_or_default();
-                        house.lock().unwrap().tick(&settings, &l.running_pids());
+                        let running = l.running_pids();
+                        let mut house = house.lock().unwrap();
+                        if let Some(path) = house.learn_player(&settings, &running) {
+                            let mut s = settings.clone();
+                            s.last_player_path = Some(path);
+                            let _ = db.lock().unwrap().save_settings(&s);
+                        }
+                        house.tick(&settings, &running);
                     })
                     .await;
                 }

@@ -4,6 +4,7 @@
 pub mod fps;
 pub mod http;
 pub mod launch_uri;
+pub mod player;
 pub mod servers;
 
 use async_trait::async_trait;

@@ -132,6 +132,8 @@ pub fn apply_fps_cap(fps: Option<u32>) -> usize {
 /// Runs every watcher tick (blocking thread): auto-arrange when the running set changes, RAM trim on its interval.
 pub struct Housekeeping {
     arranged: Vec<u32>,
+    /// Player path already checked for the current set of clients.
+    learned: bool,
     last_trim: std::time::Instant,
 }
 
@@ -139,13 +141,31 @@ impl Default for Housekeeping {
     fn default() -> Self {
         Housekeeping {
             arranged: Vec::new(),
+            learned: false,
             last_trim: std::time::Instant::now(),
         }
     }
 }
 
 impl Housekeeping {
+    /// Returns a player path to remember when it differs from the stored one.
+    pub fn learn_player(&mut self, s: &Settings, running: &[u32]) -> Option<String> {
+        if running.is_empty() || self.learned {
+            return None;
+        }
+        self.learned = true;
+        let exe = process::roblox_exes()
+            .into_iter()
+            .next()?
+            .display()
+            .to_string();
+        (s.last_player_path.as_deref() != Some(exe.as_str())).then_some(exe)
+    }
+
     pub fn tick(&mut self, s: &Settings, running: &[u32]) {
+        if running.is_empty() {
+            self.learned = false;
+        }
         if s.windows.auto_arrange && !running.is_empty() && running != self.arranged.as_slice() {
             // Windows appear a few seconds after the process; retry until every client is placed.
             if let Ok(n) = arrange_with(s, running) {

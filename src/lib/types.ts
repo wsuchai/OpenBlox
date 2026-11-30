@@ -33,6 +33,9 @@ export type Settings = {
   ram_trim: { enabled: boolean; interval_secs: number }
   singleton_names: string[]
   minimize_to_tray: boolean
+  player_path: string | null
+  last_player_path: string | null
+  launch_via_protocol: boolean
 }
 
 export type Server = { jobId: string; playing: number; maxPlayers: number; ping: number | null }

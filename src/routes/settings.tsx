@@ -95,6 +95,30 @@ function SettingsPage() {
             <p className="text-xs text-muted-foreground">Multi-instance is switched from the launch bar.</p>
           </Section>
 
+          <Section title="Roblox player" description="How OpenBlox starts each client.">
+            <SwitchRow
+              id="protocol"
+              label="Use the roblox-player: link handler"
+              hint="Off (recommended): run RobloxPlayerBeta.exe directly, so launchers registered for Roblox links (e.g. weblauncher) are not started and cannot grab the multi-instance lock."
+              checked={draft.launch_via_protocol}
+              onChange={(v) => set({ launch_via_protocol: v })}
+            />
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="player">RobloxPlayerBeta.exe</Label>
+              <Input
+                id="player"
+                spellCheck={false}
+                placeholder={draft.last_player_path ?? 'auto-detect (official install or last running client)'}
+                value={draft.player_path ?? ''}
+                onChange={(e) => set({ player_path: e.target.value.trim() || null })}
+                disabled={draft.launch_via_protocol}
+              />
+              <p className="text-xs text-muted-foreground">
+                Leave empty to auto-detect.{draft.last_player_path ? ` Last seen: ${draft.last_player_path}` : ''}
+              </p>
+            </div>
+          </Section>
+
           <Section title="Rejoin" description="Keep clients in the game.">
             <SwitchRow
               id="rejoin"
