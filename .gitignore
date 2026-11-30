@@ -11,3 +11,7 @@ node_modules/
 dist/
 .output/
 target/
+.tanstack/
+.nitro/
+*.local
+src-tauri/gen/schemas/

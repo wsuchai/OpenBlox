@@ -1,0 +1,49 @@
+import { invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+
+import type {
+  AccountDto,
+  AccountStatusEvent,
+  AddResult,
+  AppErrorEvent,
+  LaunchTarget,
+  QueueProgressEvent,
+  RunStateEvent,
+  Settings,
+} from './types'
+
+/** Typed wrappers for every Tauri command. Errors arrive as the AppError message string. */
+export const api = {
+  listAccounts: () => invoke<AccountDto[]>('list_accounts'),
+  addAccounts: (cookies: string[], group?: string | null) =>
+    invoke<AddResult>('add_accounts', { cookies, group: group ?? null }),
+  updateAccount: (id: number, alias: string | null, group: string | null) =>
+    invoke<AccountDto>('update_account', { id, alias, group }),
+  removeAccounts: (ids: number[]) => invoke<void>('remove_accounts', { ids }),
+  checkAccounts: (ids: number[]) => invoke<void>('check_accounts', { ids }),
+
+  getSettings: () => invoke<Settings>('get_settings'),
+  saveSettings: (settings: Settings) => invoke<Settings>('save_settings', { settings }),
+
+  launchAccounts: (ids: number[], target: LaunchTarget | null) =>
+    invoke<void>('launch_accounts', { ids, target }),
+  stopQueue: () => invoke<void>('stop_queue'),
+  closeAllRoblox: () => invoke<{ killed: number }>('close_all_roblox'),
+  setMultiInstance: (enabled: boolean) =>
+    invoke<{ ok: boolean; roblox_running: boolean }>('set_multi_instance', { enabled }),
+}
+
+type Events = {
+  'account:status': AccountStatusEvent
+  'account:run-state': RunStateEvent
+  'queue:progress': QueueProgressEvent
+  'app:error': AppErrorEvent
+}
+
+export function on<K extends keyof Events>(event: K, handler: (payload: Events[K]) => void): Promise<UnlistenFn> {
+  return listen<Events[K]>(event, (e) => handler(e.payload))
+}
+
+export function errorMessage(e: unknown): string {
+  return typeof e === 'string' ? e : e instanceof Error ? e.message : String(e)
+}

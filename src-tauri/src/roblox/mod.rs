@@ -1,0 +1,105 @@
+//! Everything that talks to Roblox. These are undocumented web APIs that can change:
+//! keep all of it here, behind `RobloxApi`, and log status codes clearly.
+
+pub mod http;
+pub mod launch_uri;
+
+use async_trait::async_trait;
+
+use crate::secret::Cookie;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct User {
+    pub id: i64,
+    pub name: String,
+    pub display_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AuthOutcome {
+    Valid(User),
+    /// 401: cookie expired or logged out.
+    Expired,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RobloxError {
+    #[error("refusing to send cookie to non-Roblox host {0}")]
+    ForeignHost(String),
+    #[error("unexpected response {status} from {endpoint}")]
+    Status { endpoint: &'static str, status: u16 },
+    #[error("network: {0}")]
+    Network(String),
+    #[error("bad response from {0}")]
+    Parse(&'static str),
+}
+
+/// A one-time game ticket. Debug never prints it.
+pub struct Ticket(pub(crate) String);
+
+impl std::fmt::Debug for Ticket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Ticket([redacted])")
+    }
+}
+
+#[async_trait]
+pub trait RobloxApi: Send + Sync {
+    async fn authenticated(&self, cookie: &Cookie) -> Result<AuthOutcome, RobloxError>;
+    async fn ticket(&self, cookie: &Cookie) -> Result<Ticket, RobloxError>;
+}
+
+pub fn is_roblox_host(host: &str) -> bool {
+    host == "roblox.com" || host.ends_with(".roblox.com")
+}
+
+#[cfg(test)]
+pub mod mock {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    /// Maps cookie value → outcome. Unknown cookies are a network error.
+    #[derive(Default)]
+    pub struct MockRoblox(pub HashMap<String, AuthOutcome>);
+
+    impl MockRoblox {
+        pub fn valid(mut self, cookie: &str, id: i64, name: &str) -> Self {
+            self.0.insert(
+                cookie.into(),
+                AuthOutcome::Valid(User { id, name: name.into(), display_name: name.into() }),
+            );
+            self
+        }
+        pub fn expired(mut self, cookie: &str) -> Self {
+            self.0.insert(cookie.into(), AuthOutcome::Expired);
+            self
+        }
+    }
+
+    #[async_trait]
+    impl RobloxApi for MockRoblox {
+        async fn authenticated(&self, cookie: &Cookie) -> Result<AuthOutcome, RobloxError> {
+            self.0.get(cookie.expose()).cloned().ok_or_else(|| RobloxError::Network("mock: unknown".into()))
+        }
+        async fn ticket(&self, cookie: &Cookie) -> Result<Ticket, RobloxError> {
+            match self.0.get(cookie.expose()) {
+                Some(AuthOutcome::Valid(u)) => Ok(Ticket(format!("ticket-{}", u.id))),
+                _ => Err(RobloxError::Status { endpoint: "ticket", status: 401 }),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_check() {
+        assert!(is_roblox_host("users.roblox.com"));
+        assert!(is_roblox_host("roblox.com"));
+        assert!(!is_roblox_host("roblox.com.evil.io"));
+        assert!(!is_roblox_host("evilroblox.com"));
+    }
+}

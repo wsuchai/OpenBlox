@@ -1,0 +1,116 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+@import "@fontsource/jetbrains-mono/700.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Theme from DESIGN.md (opencode.ai), light values via getdesign export_tokens (shadcn).
+ * Dark values derive from DESIGN.md's surface-dark / surface-dark-elevated.
+ * Components read these variables only; no raw colors in components.
+ */
+:root {
+  --background: #fdfcfc;
+  --foreground: #201d1d;
+  --card: #fdfcfc;
+  --card-foreground: #201d1d;
+  --popover: #fdfcfc;
+  --popover-foreground: #201d1d;
+  --primary: #201d1d;
+  --primary-foreground: #fdfcfc;
+  --secondary: #f1eeee;
+  --secondary-foreground: #201d1d;
+  --muted: #f8f7f7;
+  --muted-foreground: #646262;
+  --accent: #f1eeee;
+  --accent-foreground: #201d1d;
+  --destructive: #ff3b30;
+  --border: rgba(15, 0, 0, 0.12);
+  --input: rgba(15, 0, 0, 0.12);
+  --ring: #201d1d;
+  --radius: 4px;
+
+  /* Status (DESIGN.md semantic ramp) */
+  --status-ok: #30d158;
+  --status-warn: #ff9f0a;
+  --status-bad: #ff3b30;
+  --status-info: #007aff;
+  --status-idle: #646262;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #201d1d;
+    --foreground: #fdfcfc;
+    --card: #201d1d;
+    --card-foreground: #fdfcfc;
+    --popover: #302c2c;
+    --popover-foreground: #fdfcfc;
+    --primary: #fdfcfc;
+    --primary-foreground: #201d1d;
+    --secondary: #302c2c;
+    --secondary-foreground: #fdfcfc;
+    --muted: #302c2c;
+    --muted-foreground: #9a9898;
+    --accent: #302c2c;
+    --accent-foreground: #fdfcfc;
+    --border: rgba(253, 252, 252, 0.12);
+    --input: rgba(253, 252, 252, 0.16);
+    --ring: #fdfcfc;
+    --status-idle: #9a9898;
+  }
+}
+
+@theme inline {
+  --font-sans: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-status-ok: var(--status-ok);
+  --color-status-warn: var(--status-warn);
+  --color-status-bad: var(--status-bad);
+  --color-status-info: var(--status-info);
+  --color-status-idle: var(--status-idle);
+
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body {
+    height: 100%;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-size: 14px;
+    line-height: 1.5;
+    margin: 0;
+    overflow: hidden;
+  }
+}
