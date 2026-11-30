@@ -15,13 +15,13 @@ pub fn launch_accounts(
         return Err(AppError::Invalid("select accounts to launch".into()));
     }
     let settings = state.db.lock().unwrap().get_settings()?;
-    if settings.multi_instance {
-        // Re-evaluate every launch: a launcher may have started or quit since the last check.
-        let r =
-            crate::commands::system::apply_multi_instance(&state, true, &settings.singleton_names)?;
-        if !r.ok && ids.len() > 1 {
+    if settings.multi_instance && state.singleton.lock().unwrap().is_none() {
+        // Whatever held the lock at startup may be gone now: try again before refusing.
+        crate::commands::system::apply_multi_instance(&state, true, &settings.singleton_names)?;
+        let active = state.singleton.lock().unwrap().is_some();
+        if !active && ids.len() > 1 {
             return Err(AppError::Invalid(
-                "a Roblox window is already open and holds the single-instance lock. Close every Roblox window (Close all), then launch again."
+                "multi-instance is on but Roblox or another launcher (e.g. weblauncher) holds the lock. Close them and launch again."
                     .into(),
             ));
         }

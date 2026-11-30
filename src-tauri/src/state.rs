@@ -6,7 +6,6 @@ use tauri::{AppHandle, Emitter};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::accounts::StatusEvent;
-use crate::commands::system::Multi;
 use crate::error::{AppError, AppResult};
 use crate::paths::AppDirs;
 use crate::queue::launcher::{Launcher, Os, Progress, Sink};
@@ -15,13 +14,14 @@ use crate::roblox::http::HttpRoblox;
 use crate::roblox::RobloxApi;
 use crate::store::db::Db;
 use crate::store::models::RunState;
+use crate::win::mutex::SingletonGuard;
 
 pub struct AppState {
     pub db: Arc<Mutex<Db>>,
     pub roblox: Arc<dyn RobloxApi>,
     pub launcher: Arc<Launcher>,
-    /// Multi-instance state; holds the kernel objects when OpenBlox owns them.
-    pub singleton: Mutex<Multi>,
+    /// Held while multi-instance is on.
+    pub singleton: Mutex<Option<SingletonGuard>>,
 }
 
 impl AppState {
@@ -39,7 +39,7 @@ impl AppState {
             db,
             roblox,
             launcher,
-            singleton: Mutex::new(Multi::Off),
+            singleton: Mutex::new(None),
         })
     }
 }

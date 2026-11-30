@@ -13,8 +13,6 @@ import type {
   Settings,
 } from './types'
 
-export type MultiStatus = { enabled: boolean; active: boolean; external: boolean }
-
 /** Typed wrappers for every Tauri command. Errors arrive as the AppError message string. */
 export const api = {
   listAccounts: () => invoke<AccountDto[]>('list_accounts'),
@@ -34,8 +32,8 @@ export const api = {
   stopQueue: () => invoke<void>('stop_queue'),
   closeAllRoblox: () => invoke<{ killed: number }>('close_all_roblox'),
   setMultiInstance: (enabled: boolean) =>
-    invoke<{ ok: boolean; roblox_running: boolean; external: boolean }>('set_multi_instance', { enabled }),
-  getMultiInstance: () => invoke<MultiStatus>('get_multi_instance'),
+    invoke<{ ok: boolean; roblox_running: boolean }>('set_multi_instance', { enabled }),
+  getMultiInstance: () => invoke<{ enabled: boolean; active: boolean }>('get_multi_instance'),
   findServer: (placeId: number, slots: number) => invoke<Server>('find_server', { placeId, slots }),
   arrangeWindows: () => invoke<{ arranged: number; running: number }>('arrange_windows'),
 }
