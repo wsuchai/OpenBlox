@@ -42,7 +42,9 @@ mod tests {
         let mut c = Connection::open_in_memory().unwrap();
         run(&mut c).unwrap();
         run(&mut c).unwrap();
-        let v: usize = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        let v: usize = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(v, MIGRATIONS.len());
     }
 }

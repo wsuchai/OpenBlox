@@ -25,12 +25,14 @@ export const api = {
   getSettings: () => invoke<Settings>('get_settings'),
   saveSettings: (settings: Settings) => invoke<Settings>('save_settings', { settings }),
 
+  /** Returns how many accounts were queued (already queued/running ones are skipped). */
   launchAccounts: (ids: number[], target: LaunchTarget | null) =>
-    invoke<void>('launch_accounts', { ids, target }),
+    invoke<number>('launch_accounts', { ids, target }),
   stopQueue: () => invoke<void>('stop_queue'),
   closeAllRoblox: () => invoke<{ killed: number }>('close_all_roblox'),
   setMultiInstance: (enabled: boolean) =>
     invoke<{ ok: boolean; roblox_running: boolean }>('set_multi_instance', { enabled }),
+  getMultiInstance: () => invoke<{ enabled: boolean; active: boolean }>('get_multi_instance'),
 }
 
 type Events = {

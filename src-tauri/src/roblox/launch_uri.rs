@@ -57,7 +57,11 @@ pub fn parse_place_input(input: &str) -> Option<(u64, Option<String>)> {
         return Some((id, None));
     }
     let after = s.split("/games/").nth(1)?;
-    let id: u64 = after.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
+    let id: u64 = after
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()?;
     let link_code = s
         .split(['?', '&'])
         .find_map(|kv| kv.strip_prefix("privateServerLinkCode="))
@@ -75,7 +79,12 @@ mod tests {
 
     #[test]
     fn place_uri_matches_spike() {
-        let uri = build(&t(), &LaunchTarget::Place { place_id: 42 }, 1234567890, 1700000000000);
+        let uri = build(
+            &t(),
+            &LaunchTarget::Place { place_id: 42 },
+            1234567890,
+            1700000000000,
+        );
         assert_eq!(
             uri,
             "roblox-player:1+launchmode:play+gameinfo:T+launchtime:1700000000000+placelauncherurl:\
@@ -87,7 +96,15 @@ mod tests {
 
     #[test]
     fn job_uri() {
-        let uri = build(&t(), &LaunchTarget::Job { place_id: 42, job_id: "abc-123".into() }, 1234567890, 1);
+        let uri = build(
+            &t(),
+            &LaunchTarget::Job {
+                place_id: 42,
+                job_id: "abc-123".into(),
+            },
+            1234567890,
+            1,
+        );
         assert!(uri.contains("request%3DRequestGameJob"));
         assert!(uri.contains("gameId%3Dabc-123"));
     }
@@ -102,14 +119,24 @@ mod tests {
 
     #[test]
     fn target_json_from_ui() {
-        let t: LaunchTarget = serde_json::from_str(r#"{"kind":"job","placeId":5,"jobId":"x"}"#).unwrap();
-        assert_eq!(t, LaunchTarget::Job { place_id: 5, job_id: "x".into() });
+        let t: LaunchTarget =
+            serde_json::from_str(r#"{"kind":"job","placeId":5,"jobId":"x"}"#).unwrap();
+        assert_eq!(
+            t,
+            LaunchTarget::Job {
+                place_id: 5,
+                job_id: "x".into()
+            }
+        );
     }
 
     #[test]
     fn parses_place_inputs() {
         assert_eq!(parse_place_input(" 920587237 "), Some((920587237, None)));
-        assert_eq!(parse_place_input("https://www.roblox.com/games/920587237/Adopt-Me"), Some((920587237, None)));
+        assert_eq!(
+            parse_place_input("https://www.roblox.com/games/920587237/Adopt-Me"),
+            Some((920587237, None))
+        );
         assert_eq!(
             parse_place_input("https://www.roblox.com/games/920587237/x?privateServerLinkCode=987"),
             Some((920587237, Some("987".into())))

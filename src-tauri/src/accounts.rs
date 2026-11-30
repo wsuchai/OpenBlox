@@ -38,11 +38,18 @@ pub fn now() -> i64 {
 }
 
 /// One cookie per line. Blank lines and `#` comments are skipped. An existing user ID gets its cookie replaced.
-pub async fn add(api: &dyn RobloxApi, db: &Mutex<Db>, text: &[String], group: Option<&str>) -> AddResult {
+pub async fn add(
+    api: &dyn RobloxApi,
+    db: &Mutex<Db>,
+    text: &[String],
+    group: Option<&str>,
+) -> AddResult {
     let mut result = AddResult::default();
     let lines = text.iter().flat_map(|chunk| chunk.lines()).enumerate();
     for (i, line) in lines {
-        let Some(cookie) = Cookie::parse(line) else { continue };
+        let Some(cookie) = Cookie::parse(line) else {
+            continue;
+        };
         let line = i + 1;
         match add_one(api, db, &cookie, group).await {
             Ok(Upsert::Added) => result.added += 1,
@@ -53,14 +60,22 @@ pub async fn add(api: &dyn RobloxApi, db: &Mutex<Db>, text: &[String], group: Op
     result
 }
 
-async fn add_one(api: &dyn RobloxApi, db: &Mutex<Db>, cookie: &Cookie, group: Option<&str>) -> Result<Upsert, String> {
+async fn add_one(
+    api: &dyn RobloxApi,
+    db: &Mutex<Db>,
+    cookie: &Cookie,
+    group: Option<&str>,
+) -> Result<Upsert, String> {
     let user = match api.authenticated(cookie).await {
         Ok(AuthOutcome::Valid(u)) => u,
         Ok(AuthOutcome::Expired) => return Err("cookie expired or invalid".into()),
         Err(e) => return Err(e.to_string()),
     };
     let enc = dpapi::protect(cookie.expose()).map_err(|e| e.to_string())?;
-    db.lock().unwrap().upsert_account(&user, &enc, group, now()).map_err(|e| e.to_string())
+    db.lock()
+        .unwrap()
+        .upsert_account(&user, &enc, group, now())
+        .map_err(|e| e.to_string())
 }
 
 /// Checks one stored account and records the result.
@@ -80,7 +95,11 @@ pub async fn check_one(api: &dyn RobloxApi, db: &Mutex<Db>, id: i64) -> AppResul
         }
     };
     db.lock().unwrap().set_status(id, status, checked)?;
-    Ok(StatusEvent { id, status, last_checked: Some(checked) })
+    Ok(StatusEvent {
+        id,
+        status,
+        last_checked: Some(checked),
+    })
 }
 
 /// Checks accounts with at most 4 in flight, calling `emit` as each finishes.
@@ -103,7 +122,11 @@ pub async fn check_many(
                     tracing::warn!(account = id, error = %e, "check failed");
                     let checked = now();
                     let _ = db.lock().unwrap().set_status(id, Status::Error, checked);
-                    StatusEvent { id, status: Status::Error, last_checked: Some(checked) }
+                    StatusEvent {
+                        id,
+                        status: Status::Error,
+                        last_checked: Some(checked),
+                    }
                 }
             };
             emit(event);
@@ -123,13 +146,25 @@ mod tests {
 
     #[tokio::test]
     async fn add_counts_added_updated_failed() {
-        let api = MockRoblox::default().valid("c1", 1, "one").valid("c2", 2, "two").expired("dead");
+        let api = MockRoblox::default()
+            .valid("c1", 1, "one")
+            .valid("c2", 2, "two")
+            .expired("dead");
         let db = Mutex::new(Db::memory());
 
-        let r = add(&api, &db, &lines("c1\n\n.ROBLOSECURITY=c2\ndead\n# note\nunknown"), Some("farm")).await;
+        let r = add(
+            &api,
+            &db,
+            &lines("c1\n\n.ROBLOSECURITY=c2\ndead\n# note\nunknown"),
+            Some("farm"),
+        )
+        .await;
         assert_eq!(r.added, 2);
         assert_eq!(r.updated, 0);
-        assert_eq!(r.failed.iter().map(|f| f.line).collect::<Vec<_>>(), vec![4, 6]);
+        assert_eq!(
+            r.failed.iter().map(|f| f.line).collect::<Vec<_>>(),
+            vec![4, 6]
+        );
 
         // Same user again → update, not a duplicate row.
         let api = api.valid("c1-new", 1, "one");
@@ -138,7 +173,11 @@ mod tests {
 
         let rows = db.lock().unwrap().list_accounts().unwrap();
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].group.as_deref(), Some("farm"), "update keeps the group when none is given");
+        assert_eq!(
+            rows[0].group.as_deref(),
+            Some("farm"),
+            "update keeps the group when none is given"
+        );
         assert_eq!(rows[0].status, Status::Valid);
     }
 
@@ -159,25 +198,57 @@ mod tests {
         let good = MockRoblox::default().valid("a", 1, "a").valid("b", 2, "b");
         let db = Mutex::new(Db::memory());
         add(&good, &db, &lines("a\nb"), None).await;
-        let ids: Vec<i64> = db.lock().unwrap().list_accounts().unwrap().iter().map(|r| r.id).collect();
+        let ids: Vec<i64> = db
+            .lock()
+            .unwrap()
+            .list_accounts()
+            .unwrap()
+            .iter()
+            .map(|r| r.id)
+            .collect();
 
         let later = MockRoblox::default().expired("a"); // "b" unknown → network error
-        assert_eq!(check_one(&later, &db, ids[0]).await.unwrap().status, Status::Expired);
-        assert_eq!(check_one(&later, &db, ids[1]).await.unwrap().status, Status::Error);
+        assert_eq!(
+            check_one(&later, &db, ids[0]).await.unwrap().status,
+            Status::Expired
+        );
+        assert_eq!(
+            check_one(&later, &db, ids[1]).await.unwrap().status,
+            Status::Error
+        );
         let rows = db.lock().unwrap().list_accounts().unwrap();
-        assert_eq!((rows[0].status, rows[1].status), (Status::Expired, Status::Error));
+        assert_eq!(
+            (rows[0].status, rows[1].status),
+            (Status::Expired, Status::Error)
+        );
     }
 
     #[tokio::test]
     async fn check_many_emits_once_per_account() {
-        let api = MockRoblox::default().valid("a", 1, "a").valid("b", 2, "b").valid("c", 3, "c");
+        let api = MockRoblox::default()
+            .valid("a", 1, "a")
+            .valid("b", 2, "b")
+            .valid("c", 3, "c");
         let db = Arc::new(Mutex::new(Db::memory()));
         add(&api, &db, &lines("a\nb\nc"), None).await;
-        let ids: Vec<i64> = db.lock().unwrap().list_accounts().unwrap().iter().map(|r| r.id).collect();
+        let ids: Vec<i64> = db
+            .lock()
+            .unwrap()
+            .list_accounts()
+            .unwrap()
+            .iter()
+            .map(|r| r.id)
+            .collect();
 
         let seen = Arc::new(Mutex::new(Vec::new()));
         let sink = seen.clone();
-        check_many(Arc::new(api), db, ids, Arc::new(move |e: StatusEvent| sink.lock().unwrap().push(e.id))).await;
+        check_many(
+            Arc::new(api),
+            db,
+            ids,
+            Arc::new(move |e: StatusEvent| sink.lock().unwrap().push(e.id)),
+        )
+        .await;
         let mut seen = seen.lock().unwrap().clone();
         seen.sort();
         assert_eq!(seen, vec![1, 2, 3]);
@@ -186,11 +257,24 @@ mod tests {
     #[tokio::test]
     async fn undecryptable_cookie_is_stored_as_error() {
         let db = Arc::new(Mutex::new(Db::memory()));
-        let user = crate::roblox::User { id: 5, name: "x".into(), display_name: "x".into() };
-        db.lock().unwrap().upsert_account(&user, b"not-dpapi", None, 0).unwrap();
+        let user = crate::roblox::User {
+            id: 5,
+            name: "x".into(),
+            display_name: "x".into(),
+        };
+        db.lock()
+            .unwrap()
+            .upsert_account(&user, b"not-dpapi", None, 0)
+            .unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let sink = seen.clone();
-        check_many(Arc::new(MockRoblox::default()), db.clone(), vec![1], Arc::new(move |e: StatusEvent| sink.lock().unwrap().push(e.status))).await;
+        check_many(
+            Arc::new(MockRoblox::default()),
+            db.clone(),
+            vec![1],
+            Arc::new(move |e: StatusEvent| sink.lock().unwrap().push(e.status)),
+        )
+        .await;
         assert_eq!(*seen.lock().unwrap(), vec![Status::Error]);
         assert_eq!(db.lock().unwrap().account(1).unwrap().status, Status::Error);
     }

@@ -65,15 +65,28 @@ impl Db {
     }
 
     pub fn account(&self, id: i64) -> AppResult<AccountRow> {
-        self.list_accounts()?.into_iter().find(|a| a.id == id).ok_or(AppError::NotFound(id))
+        self.list_accounts()?
+            .into_iter()
+            .find(|a| a.id == id)
+            .ok_or(AppError::NotFound(id))
     }
 
     /// Insert a new account, or replace the cookie of the one with the same Roblox user ID.
     /// On update, `group` replaces the old group only when given.
-    pub fn upsert_account(&self, user: &User, cookie_enc: &[u8], group: Option<&str>, now: i64) -> AppResult<Upsert> {
+    pub fn upsert_account(
+        &self,
+        user: &User,
+        cookie_enc: &[u8],
+        group: Option<&str>,
+        now: i64,
+    ) -> AppResult<Upsert> {
         let existing: Option<i64> = self
             .0
-            .query_row("SELECT id FROM accounts WHERE user_id = ?1", [user.id], |r| r.get(0))
+            .query_row(
+                "SELECT id FROM accounts WHERE user_id = ?1",
+                [user.id],
+                |r| r.get(0),
+            )
             .optional()?;
         match existing {
             Some(id) => {
@@ -100,7 +113,9 @@ impl Db {
 
     pub fn cookie_enc(&self, id: i64) -> AppResult<Vec<u8>> {
         self.0
-            .query_row("SELECT cookie_enc FROM accounts WHERE id = ?1", [id], |r| r.get(0))
+            .query_row("SELECT cookie_enc FROM accounts WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
             .optional()?
             .ok_or(AppError::NotFound(id))
     }
@@ -121,10 +136,16 @@ impl Db {
         Ok(())
     }
 
-    pub fn update_account(&self, id: i64, alias: Option<&str>, group: Option<&str>) -> AppResult<()> {
-        let n = self
-            .0
-            .execute("UPDATE accounts SET alias = ?2, group_name = ?3 WHERE id = ?1", params![id, alias, group])?;
+    pub fn update_account(
+        &self,
+        id: i64,
+        alias: Option<&str>,
+        group: Option<&str>,
+    ) -> AppResult<()> {
+        let n = self.0.execute(
+            "UPDATE accounts SET alias = ?2, group_name = ?3 WHERE id = ?1",
+            params![id, alias, group],
+        )?;
         if n == 0 {
             return Err(AppError::NotFound(id));
         }
@@ -143,7 +164,11 @@ impl Db {
     pub fn get_settings(&self) -> AppResult<Settings> {
         let json: Option<String> = self
             .0
-            .query_row("SELECT value FROM settings WHERE key = ?1", [SETTINGS_KEY], |r| r.get(0))
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                [SETTINGS_KEY],
+                |r| r.get(0),
+            )
             .optional()?;
         Ok(match json {
             Some(j) => serde_json::from_str(&j)?,
@@ -169,7 +194,10 @@ mod tests {
     fn settings_default_then_round_trip() {
         let db = Db::memory();
         assert_eq!(db.get_settings().unwrap(), Settings::default());
-        let s = Settings { launch_delay_secs: 3, ..Settings::default() };
+        let s = Settings {
+            launch_delay_secs: 3,
+            ..Settings::default()
+        };
         db.save_settings(&s).unwrap();
         assert_eq!(db.get_settings().unwrap(), s);
     }
@@ -177,13 +205,23 @@ mod tests {
     #[test]
     fn update_and_remove() {
         let db = Db::memory();
-        let u = User { id: 9, name: "n".into(), display_name: "N".into() };
+        let u = User {
+            id: 9,
+            name: "n".into(),
+            display_name: "N".into(),
+        };
         assert_eq!(db.upsert_account(&u, b"x", None, 1).unwrap(), Upsert::Added);
         let id = db.list_accounts().unwrap()[0].id;
         db.update_account(id, Some("alt"), Some("g")).unwrap();
         let a = db.account(id).unwrap();
-        assert_eq!((a.alias.as_deref(), a.group.as_deref()), (Some("alt"), Some("g")));
-        assert!(matches!(db.update_account(999, None, None), Err(AppError::NotFound(999))));
+        assert_eq!(
+            (a.alias.as_deref(), a.group.as_deref()),
+            (Some("alt"), Some("g"))
+        );
+        assert!(matches!(
+            db.update_account(999, None, None),
+            Err(AppError::NotFound(999))
+        ));
         assert_eq!(db.remove_accounts(&[id, 999]).unwrap(), 1);
         assert!(db.list_accounts().unwrap().is_empty());
     }

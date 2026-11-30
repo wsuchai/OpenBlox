@@ -18,20 +18,47 @@ fn take(blob: CRYPT_INTEGER_BLOB) -> Vec<u8> {
 }
 
 pub fn protect(plain: &str) -> AppResult<Vec<u8>> {
-    let input = CRYPT_INTEGER_BLOB { cbData: plain.len() as u32, pbData: plain.as_ptr() as *mut u8 };
+    let input = CRYPT_INTEGER_BLOB {
+        cbData: plain.len() as u32,
+        pbData: plain.as_ptr() as *mut u8,
+    };
     let mut out = CRYPT_INTEGER_BLOB::default();
-    unsafe { CryptProtectData(&input, PCWSTR::null(), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) }
-        .map_err(|e| AppError::Crypto(e.message()))?;
+    unsafe {
+        CryptProtectData(
+            &input,
+            PCWSTR::null(),
+            None,
+            None,
+            None,
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out,
+        )
+    }
+    .map_err(|e| AppError::Crypto(e.message()))?;
     Ok(take(out))
 }
 
 pub fn unprotect(encrypted: &[u8]) -> AppResult<SecretString> {
-    let input = CRYPT_INTEGER_BLOB { cbData: encrypted.len() as u32, pbData: encrypted.as_ptr() as *mut u8 };
+    let input = CRYPT_INTEGER_BLOB {
+        cbData: encrypted.len() as u32,
+        pbData: encrypted.as_ptr() as *mut u8,
+    };
     let mut out = CRYPT_INTEGER_BLOB::default();
-    unsafe { CryptUnprotectData(&input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) }
-        .map_err(|e| AppError::Crypto(e.message()))?;
+    unsafe {
+        CryptUnprotectData(
+            &input,
+            None,
+            None,
+            None,
+            None,
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out,
+        )
+    }
+    .map_err(|e| AppError::Crypto(e.message()))?;
     let mut bytes = take(out);
-    let text = String::from_utf8(std::mem::take(&mut bytes)).map_err(|_| AppError::Crypto("not utf-8".into()))?;
+    let text = String::from_utf8(std::mem::take(&mut bytes))
+        .map_err(|_| AppError::Crypto("not utf-8".into()))?;
     Ok(SecretString::from(text))
 }
 
@@ -45,7 +72,10 @@ mod tests {
     fn round_trip() {
         let enc = protect("_|WARNING|_secret-value").unwrap();
         assert!(!enc.windows(6).any(|w| w == b"secret"));
-        assert_eq!(unprotect(&enc).unwrap().expose_secret(), "_|WARNING|_secret-value");
+        assert_eq!(
+            unprotect(&enc).unwrap().expose_secret(),
+            "_|WARNING|_secret-value"
+        );
     }
 
     #[test]

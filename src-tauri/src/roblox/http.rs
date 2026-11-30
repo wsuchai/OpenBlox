@@ -20,7 +20,12 @@ impl HttpRoblox {
     }
 
     /// The only way a request carrying a cookie is built.
-    fn request(&self, method: Method, url: &str, cookie: &Cookie) -> Result<reqwest::RequestBuilder, RobloxError> {
+    fn request(
+        &self,
+        method: Method,
+        url: &str,
+        cookie: &Cookie,
+    ) -> Result<reqwest::RequestBuilder, RobloxError> {
         let host = Url::parse(url)
             .ok()
             .and_then(|u| u.host_str().map(str::to_owned))
@@ -28,10 +33,17 @@ impl HttpRoblox {
         if !is_roblox_host(&host) {
             return Err(RobloxError::ForeignHost(host));
         }
-        Ok(self.0.request(method, url).header(header::COOKIE, format!(".ROBLOSECURITY={}", cookie.expose())))
+        Ok(self.0.request(method, url).header(
+            header::COOKIE,
+            format!(".ROBLOSECURITY={}", cookie.expose()),
+        ))
     }
 
-    async fn ticket_request(&self, cookie: &Cookie, csrf: Option<&str>) -> Result<reqwest::Response, RobloxError> {
+    async fn ticket_request(
+        &self,
+        cookie: &Cookie,
+        csrf: Option<&str>,
+    ) -> Result<reqwest::Response, RobloxError> {
         let mut req = self
             .request(Method::POST, TICKET, cookie)?
             .header(header::REFERER, "https://www.roblox.com/")
@@ -56,30 +68,55 @@ fn header_str(res: &reqwest::Response, name: &str) -> Option<String> {
 #[async_trait]
 impl RobloxApi for HttpRoblox {
     async fn authenticated(&self, cookie: &Cookie) -> Result<AuthOutcome, RobloxError> {
-        let res = self.request(Method::GET, AUTHENTICATED, cookie)?.send().await.map_err(net)?;
+        let res = self
+            .request(Method::GET, AUTHENTICATED, cookie)?
+            .send()
+            .await
+            .map_err(net)?;
         let status = res.status();
         tracing::info!(endpoint = "users/authenticated", status = status.as_u16());
         if status == StatusCode::UNAUTHORIZED {
             return Ok(AuthOutcome::Expired);
         }
         if !status.is_success() {
-            return Err(RobloxError::Status { endpoint: "users/authenticated", status: status.as_u16() });
+            return Err(RobloxError::Status {
+                endpoint: "users/authenticated",
+                status: status.as_u16(),
+            });
         }
-        let body: serde_json::Value = res.json().await.map_err(|_| RobloxError::Parse("users/authenticated"))?;
-        parse_user(&body).map(AuthOutcome::Valid).ok_or(RobloxError::Parse("users/authenticated"))
+        let body: serde_json::Value = res
+            .json()
+            .await
+            .map_err(|_| RobloxError::Parse("users/authenticated"))?;
+        parse_user(&body)
+            .map(AuthOutcome::Valid)
+            .ok_or(RobloxError::Parse("users/authenticated"))
     }
 
     /// First POST returns 403 + x-csrf-token; the second, with the token, returns the ticket header.
     async fn ticket(&self, cookie: &Cookie) -> Result<Ticket, RobloxError> {
         let first = self.ticket_request(cookie, None).await?;
-        tracing::info!(endpoint = "authentication-ticket", step = 1, status = first.status().as_u16());
-        let csrf = header_str(&first, "x-csrf-token")
-            .ok_or(RobloxError::Status { endpoint: "authentication-ticket", status: first.status().as_u16() })?;
+        tracing::info!(
+            endpoint = "authentication-ticket",
+            step = 1,
+            status = first.status().as_u16()
+        );
+        let csrf = header_str(&first, "x-csrf-token").ok_or(RobloxError::Status {
+            endpoint: "authentication-ticket",
+            status: first.status().as_u16(),
+        })?;
         let second = self.ticket_request(cookie, Some(&csrf)).await?;
-        tracing::info!(endpoint = "authentication-ticket", step = 2, status = second.status().as_u16());
+        tracing::info!(
+            endpoint = "authentication-ticket",
+            step = 2,
+            status = second.status().as_u16()
+        );
         header_str(&second, "rbx-authentication-ticket")
             .map(Ticket)
-            .ok_or(RobloxError::Status { endpoint: "authentication-ticket", status: second.status().as_u16() })
+            .ok_or(RobloxError::Status {
+                endpoint: "authentication-ticket",
+                status: second.status().as_u16(),
+            })
     }
 }
 
@@ -98,7 +135,14 @@ mod tests {
     #[test]
     fn parses_authenticated_body() {
         let body = serde_json::json!({"id": 11947305099_i64, "name": "a", "displayName": "A"});
-        assert_eq!(parse_user(&body), Some(User { id: 11947305099, name: "a".into(), display_name: "A".into() }));
+        assert_eq!(
+            parse_user(&body),
+            Some(User {
+                id: 11947305099,
+                name: "a".into(),
+                display_name: "A".into()
+            })
+        );
         assert_eq!(parse_user(&serde_json::json!({"id": 1})), None);
     }
 }

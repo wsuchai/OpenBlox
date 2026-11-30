@@ -14,6 +14,10 @@ impl AppDirs {
         let root = PathBuf::from(appdata).join("hive");
         let logs = root.join("logs");
         std::fs::create_dir_all(&logs)?;
-        Ok(AppDirs { db: root.join("hive.db"), logs, root })
+        Ok(AppDirs {
+            db: root.join("hive.db"),
+            logs,
+            root,
+        })
     }
 }

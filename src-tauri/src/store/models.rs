@@ -69,7 +69,11 @@ pub struct WindowSettings {
 
 impl Default for WindowSettings {
     fn default() -> Self {
-        WindowSettings { auto_arrange: false, grid: "4x3".into(), cell: "480x270".into() }
+        WindowSettings {
+            auto_arrange: false,
+            grid: "4x3".into(),
+            cell: "480x270".into(),
+        }
     }
 }
 
@@ -82,7 +86,10 @@ pub struct RamTrim {
 
 impl Default for RamTrim {
     fn default() -> Self {
-        RamTrim { enabled: false, interval_secs: 120 }
+        RamTrim {
+            enabled: false,
+            interval_secs: 120,
+        }
     }
 }
 
@@ -117,7 +124,10 @@ impl Default for Settings {
             fps_cap: None,
             windows: WindowSettings::default(),
             ram_trim: RamTrim::default(),
-            singleton_names: vec!["ROBLOX_singletonMutex".into(), "ROBLOX_singletonEvent".into()],
+            singleton_names: vec![
+                "ROBLOX_singletonMutex".into(),
+                "ROBLOX_singletonEvent".into(),
+            ],
         }
     }
 }

@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { toast } from 'sonner'
 
 import { AppSidebar } from '@/components/app-sidebar'
+import { LaunchBar } from '@/components/launch-bar'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { accounts } from '@/lib/accounts-store'
@@ -67,9 +68,10 @@ function RootLayout() {
                 <Outlet />
               </motion.div>
             </AnimatePresence>
+            <LaunchBar />
           </main>
         </div>
-        <Toaster position="bottom-right" />
+        <Toaster position="top-right" />
       </TooltipProvider>
     </MotionConfig>
   )

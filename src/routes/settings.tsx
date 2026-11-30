@@ -88,13 +88,7 @@ function SettingsPage() {
               value={draft.max_concurrent}
               onChange={(v) => set({ max_concurrent: v })}
             />
-            <SwitchRow
-              id="multi"
-              label="Multi-instance"
-              hint="Hold Roblox's single-instance lock so several clients can run."
-              checked={draft.multi_instance}
-              onChange={(v) => set({ multi_instance: v })}
-            />
+            <p className="text-xs text-muted-foreground">Multi-instance is switched from the launch bar.</p>
           </Section>
 
           <Section title="Quality of life" description="Coming in v2.">

@@ -48,7 +48,11 @@ mod tests {
             ".ROBLOSECURITY=\"abc\";",
             "'abc'",
         ] {
-            assert_eq!(Cookie::parse(line).map(|c| c.expose().to_owned()), Some("abc".into()), "{line:?}");
+            assert_eq!(
+                Cookie::parse(line).map(|c| c.expose().to_owned()),
+                Some("abc".into()),
+                "{line:?}"
+            );
         }
         assert!(Cookie::parse("   ").is_none());
         assert!(Cookie::parse("# comment").is_none());
@@ -62,6 +66,9 @@ mod tests {
 
     #[test]
     fn debug_is_redacted() {
-        assert_eq!(format!("{:?}", Cookie::parse("secret").unwrap()), "Cookie([redacted])");
+        assert_eq!(
+            format!("{:?}", Cookie::parse("secret").unwrap()),
+            "Cookie([redacted])"
+        );
     }
 }

@@ -67,7 +67,11 @@ pub mod mock {
         pub fn valid(mut self, cookie: &str, id: i64, name: &str) -> Self {
             self.0.insert(
                 cookie.into(),
-                AuthOutcome::Valid(User { id, name: name.into(), display_name: name.into() }),
+                AuthOutcome::Valid(User {
+                    id,
+                    name: name.into(),
+                    display_name: name.into(),
+                }),
             );
             self
         }
@@ -80,12 +84,18 @@ pub mod mock {
     #[async_trait]
     impl RobloxApi for MockRoblox {
         async fn authenticated(&self, cookie: &Cookie) -> Result<AuthOutcome, RobloxError> {
-            self.0.get(cookie.expose()).cloned().ok_or_else(|| RobloxError::Network("mock: unknown".into()))
+            self.0
+                .get(cookie.expose())
+                .cloned()
+                .ok_or_else(|| RobloxError::Network("mock: unknown".into()))
         }
         async fn ticket(&self, cookie: &Cookie) -> Result<Ticket, RobloxError> {
             match self.0.get(cookie.expose()) {
                 Some(AuthOutcome::Valid(u)) => Ok(Ticket(format!("ticket-{}", u.id))),
-                _ => Err(RobloxError::Status { endpoint: "ticket", status: 401 }),
+                _ => Err(RobloxError::Status {
+                    endpoint: "ticket",
+                    status: 401,
+                }),
             }
         }
     }
