@@ -93,6 +93,13 @@ impl Default for RamTrim {
     }
 }
 
+/// A saved game the launch bar can pick, e.g. "Blox Fruits" → 2753915549.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GamePreset {
+    pub name: String,
+    pub place_id: u64,
+}
+
 /// Stored as JSON under key "app" in the settings table. Unknown or missing fields fall back to defaults.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -117,6 +124,8 @@ pub struct Settings {
     pub last_player_path: Option<String>,
     /// Open `roblox-player:` links through Windows instead of running the player directly.
     pub launch_via_protocol: bool,
+    /// Saved games to pick from in the launch bar.
+    pub games: Vec<GamePreset>,
 }
 
 impl Default for Settings {
@@ -136,6 +145,7 @@ impl Default for Settings {
             player_path: None,
             last_player_path: None,
             launch_via_protocol: false,
+            games: Vec::new(),
             singleton_names: vec![
                 "ROBLOX_singletonMutex".into(),
                 "ROBLOX_singletonEvent".into(),
@@ -164,6 +174,19 @@ impl Settings {
         if let Some(fps) = self.fps_cap {
             if !(15..=360).contains(&fps) {
                 return Err("FPS cap must be 15–360".into());
+            }
+        }
+        let mut names = std::collections::HashSet::new();
+        for game in &self.games {
+            let name = game.name.trim();
+            if name.is_empty() {
+                return Err("every game needs a name".into());
+            }
+            if game.place_id == 0 {
+                return Err(format!("game \"{name}\" needs a Place ID"));
+            }
+            if !names.insert(name.to_lowercase()) {
+                return Err(format!("game \"{name}\" is listed twice"));
             }
         }
         Ok(())

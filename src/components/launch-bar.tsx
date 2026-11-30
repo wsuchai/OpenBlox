@@ -6,16 +6,19 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { accounts, useAccounts } from '@/lib/accounts-store'
 import { api, errorMessage } from '@/lib/api'
 import { buildTarget, parsePlace } from '@/lib/target'
+import type { GamePreset } from '@/lib/types'
 
 export function LaunchBar() {
   const { selected, queue, accounts: list } = useAccounts()
   const [place, setPlace] = useState('')
   const [jobId, setJobId] = useState('')
+  const [games, setGames] = useState<GamePreset[]>([])
   const [multi, setMulti] = useState<{ enabled: boolean; active: boolean } | null>(null)
   const [finding, setFinding] = useState(false)
 
@@ -24,6 +27,7 @@ export function LaunchBar() {
       (s) => {
         setPlace(s.private_server_link ?? (s.place_id ? String(s.place_id) : ''))
         setJobId(s.job_id ?? '')
+        setGames(s.games)
       },
       () => {},
     )
@@ -105,22 +109,45 @@ export function LaunchBar() {
     }
   }
 
+  function pickGame(name: string) {
+    const game = games.find((g) => g.name === name)
+    if (!game) return
+    setPlace(String(game.place_id))
+    setJobId('')
+  }
+
+  const pickedGame = games.find((g) => place.trim() === String(g.place_id))?.name ?? ''
+
   const pct = queue && queue.total > 0 ? Math.round((queue.done / queue.total) * 100) : 0
   const multiWarn = multi?.enabled && !multi.active
 
   return (
-    <footer className="flex shrink-0 flex-col gap-2 border-t bg-background px-6 py-3">
+    <footer className="@container flex shrink-0 flex-col gap-2 border-t bg-background px-6 py-3">
       <div className="flex flex-wrap items-center gap-2">
+        {games.length > 0 && (
+          <Select value={pickedGame} onValueChange={pickGame}>
+            <SelectTrigger size="sm" className="w-40 shrink-0" aria-label="Game">
+              <SelectValue placeholder="Pick a game" />
+            </SelectTrigger>
+            <SelectContent>
+              {games.map((g) => (
+                <SelectItem key={g.name} value={g.name}>
+                  {g.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
         <Input
           aria-label="Place ID or game link"
-          className="h-8 w-52"
+          className="h-8 min-w-36 flex-[3]"
           placeholder="Place ID or game link"
           value={place}
           onChange={(e) => setPlace(e.target.value)}
         />
         <Input
           aria-label="Job ID"
-          className="h-8 w-40"
+          className="h-8 min-w-28 flex-[2]"
           placeholder="Job ID"
           value={jobId}
           onChange={(e) => setJobId(e.target.value)}
@@ -155,25 +182,25 @@ export function LaunchBar() {
         </Tooltip>
       </div>
 
-      <div className="flex items-center gap-3">
-        <div className="flex min-w-0 flex-1 items-center gap-3 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex min-w-48 flex-1 items-center gap-3 text-xs text-muted-foreground">
           <Progress value={pct} className="h-1 flex-1" />
           <span className="shrink-0 tabular-nums">
             {queue && queue.total > 0 ? `queue ${queue.done}/${queue.total}` : 'queue idle'} · {running} running
           </span>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <Button size="sm" variant="outline" onClick={arrange} disabled={running === 0}>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <Button size="sm" variant="outline" onClick={arrange} disabled={running === 0} aria-label="Arrange" title="Arrange windows">
             <LayoutGrid />
-            Arrange
+            <span className="hidden @2xl:inline">Arrange</span>
           </Button>
-          <Button size="sm" variant="outline" onClick={closeAll}>
+          <Button size="sm" variant="outline" onClick={closeAll} aria-label="Close all" title="Close all Roblox clients">
             <Power />
-            Close all
+            <span className="hidden @2xl:inline">Close all</span>
           </Button>
-          <Button size="sm" variant="outline" onClick={() => api.stopQueue()} disabled={!queueActive}>
+          <Button size="sm" variant="outline" onClick={() => api.stopQueue()} disabled={!queueActive} aria-label="Stop" title="Stop the queue">
             <Square />
-            Stop
+            <span className="hidden @2xl:inline">Stop</span>
           </Button>
           <Button size="sm" onClick={launch} disabled={selected.size === 0}>
             <Play />

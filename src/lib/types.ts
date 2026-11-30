@@ -20,6 +20,8 @@ export type LaunchTarget =
   | { kind: 'job'; placeId: number; jobId: string }
   | { kind: 'private'; placeId: number; linkCode: string }
 
+export type GamePreset = { name: string; place_id: number }
+
 export type Settings = {
   place_id: number
   private_server_link: string | null
@@ -36,6 +38,7 @@ export type Settings = {
   player_path: string | null
   last_player_path: string | null
   launch_via_protocol: boolean
+  games: GamePreset[]
 }
 
 export type Server = { jobId: string; playing: number; maxPlayers: number; ping: number | null }

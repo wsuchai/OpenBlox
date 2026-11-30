@@ -121,12 +121,19 @@ pub fn arrange_with(s: &Settings, pids: &[u32]) -> AppResult<usize> {
     Ok(windows::arrange(pids, grid, cell))
 }
 
-/// F12: write (or clear) the FPS cap into every Roblox install found. Returns files written.
-pub fn apply_fps_cap(fps: Option<u32>) -> usize {
-    let dirs = fps::version_dirs(&process::roblox_exes());
-    let n = fps::write_all(&dirs, fps);
-    tracing::info!(?fps, folders = dirs.len(), written = n, "fps cap applied");
-    n
+/// F12: set (or clear) Roblox's Max Frame Rate. Returns whether the settings file was written.
+pub fn apply_fps_cap(fps: Option<u32>) -> bool {
+    let Some(dir) = fps::roblox_dir() else { return false };
+    match fps::write(&dir, fps) {
+        Ok(file) => {
+            tracing::info!(?fps, file = %file.display(), "fps cap applied");
+            true
+        }
+        Err(e) => {
+            tracing::warn!(?fps, error = %e, "fps cap not applied");
+            false
+        }
+    }
 }
 
 /// Runs every watcher tick (blocking thread): auto-arrange when the running set changes, RAM trim on its interval.

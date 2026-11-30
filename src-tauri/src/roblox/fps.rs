@@ -1,97 +1,97 @@
-//! FPS cap via ClientSettings/ClientAppSettings.json (F12).
-//! Roblox limits which flags it honours; whether this one still works is spec open question 2.
+//! FPS cap via the in-game "Max Frame Rate" setting: `FramerateCap` in
+//! %LOCALAPPDATA%\Roblox\GlobalBasicSettings_<n>.xml. Shared by every client on this PC.
+//!
+//! The older DFIntTaskSchedulerTargetFps flag in ClientAppSettings.json no longer works:
+//! Roblox 0.748 logs "Denied local configuration for: DFIntTaskSchedulerTargetFps".
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-const FLAG: &str = "DFIntTaskSchedulerTargetFps";
+const OPEN: &str = r#"<int name="FramerateCap">"#;
+const CLOSE: &str = "</int>";
+/// What Roblox stores when Max Frame Rate is left at its default.
+const UNCAPPED: i64 = -1;
 
-/// Returns the new file contents: `existing` with the flag set (Some) or removed (None).
-/// Other flags in the file are kept. Unreadable JSON is replaced.
-pub fn apply(existing: Option<&str>, fps: Option<u32>) -> String {
-    let mut obj = existing
-        .and_then(|s| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(s).ok())
-        .unwrap_or_default();
-    match fps {
-        Some(n) => obj.insert(FLAG.into(), n.into()),
-        None => obj.remove(FLAG),
-    };
-    serde_json::to_string_pretty(&obj).unwrap()
+/// Returns `xml` with FramerateCap set to `fps` (or the default when None), or None if the
+/// file has no place to put it.
+pub fn apply(xml: &str, fps: Option<u32>) -> Option<String> {
+    let value = fps.map_or(UNCAPPED, i64::from);
+    if let Some(start) = xml.find(OPEN) {
+        let from = start + OPEN.len();
+        let end = from + xml[from..].find(CLOSE)?;
+        return Some(format!("{}{value}{}", &xml[..from], &xml[end..]));
+    }
+    // No FramerateCap yet: add it as the first property of the settings item.
+    let at = xml.find("<Properties>")? + "<Properties>".len();
+    Some(format!("{}\n\t\t\t{OPEN}{value}{CLOSE}{}", &xml[..at], &xml[at..]))
 }
 
-/// Version folders that hold a RobloxPlayerBeta.exe: the official install plus any running client's folder.
-pub fn version_dirs(running_exes: &[PathBuf]) -> Vec<PathBuf> {
-    let mut dirs = BTreeSet::new();
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        if let Ok(rd) = std::fs::read_dir(Path::new(&local).join("Roblox").join("Versions")) {
-            for e in rd.flatten() {
-                if e.path().join("RobloxPlayerBeta.exe").is_file() {
-                    dirs.insert(e.path());
-                }
-            }
-        }
-    }
-    for exe in running_exes {
-        if let Some(dir) = exe.parent() {
-            dirs.insert(dir.to_path_buf());
-        }
-    }
-    dirs.into_iter().collect()
-}
-
-/// Writes the cap into every folder. Returns how many files were written.
-pub fn write_all(dirs: &[PathBuf], fps: Option<u32>) -> usize {
-    dirs.iter()
-        .filter(|dir| {
-            let settings_dir = dir.join("ClientSettings");
-            let file = settings_dir.join("ClientAppSettings.json");
-            let existing = std::fs::read_to_string(&file).ok();
-            if existing.is_none() && fps.is_none() {
-                return false; // nothing to remove
-            }
-            let next = apply(existing.as_deref(), fps);
-            let ok = std::fs::create_dir_all(&settings_dir).is_ok()
-                && std::fs::write(&file, next).is_ok();
-            if !ok {
-                tracing::warn!(dir = %dir.display(), "could not write ClientAppSettings.json");
-            }
-            ok
+/// The player's settings file: the highest-numbered GlobalBasicSettings_<n>.xml (not the Studio one).
+pub fn settings_file(roblox_dir: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(roblox_dir)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let n: u32 = name
+                .strip_prefix("GlobalBasicSettings_")?
+                .strip_suffix(".xml")?
+                .parse()
+                .ok()?;
+            Some((n, e.path()))
         })
-        .count()
+        .max_by_key(|(n, _)| *n)
+        .map(|(_, path)| path)
+}
+
+pub fn roblox_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|local| Path::new(&local).join("Roblox"))
+}
+
+/// Writes the cap. Clients read it when they start; a client that exits may save its own value back.
+pub fn write(roblox_dir: &Path, fps: Option<u32>) -> Result<PathBuf, String> {
+    let file = settings_file(roblox_dir)
+        .ok_or("GlobalBasicSettings not found: open Roblox once first")?;
+    let xml = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
+    let next = apply(&xml, fps).ok_or("GlobalBasicSettings has an unexpected format")?;
+    if next != xml {
+        std::fs::write(&file, next).map_err(|e| e.to_string())?;
+    }
+    Ok(file)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const XML: &str = "<roblox>\n<Item class=\"UserGameSettings\">\n\t<Properties>\n\t\t<bool name=\"Fullscreen\">false</bool>\n\t\t<int name=\"FramerateCap\">-1</int>\n\t</Properties>\n</Item>\n</roblox>";
+
     #[test]
-    fn sets_and_removes_flag_keeping_others() {
-        let out = apply(Some(r#"{"FFlagOther": true}"#), Some(30));
-        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(v["DFIntTaskSchedulerTargetFps"], 30);
-        assert_eq!(v["FFlagOther"], true);
-        let out = apply(Some(&out), None);
-        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-        assert!(v.get("DFIntTaskSchedulerTargetFps").is_none());
-        assert_eq!(v["FFlagOther"], true);
+    fn sets_and_clears_the_cap() {
+        let capped = apply(XML, Some(30)).unwrap();
+        assert!(capped.contains(r#"<int name="FramerateCap">30</int>"#));
+        assert!(capped.contains(r#"<bool name="Fullscreen">false</bool>"#));
+        assert_eq!(apply(&capped, None).unwrap(), XML);
     }
 
     #[test]
-    fn garbage_is_replaced() {
-        assert_eq!(
-            apply(Some("not json"), Some(60)),
-            "{\n  \"DFIntTaskSchedulerTargetFps\": 60\n}"
-        );
+    fn adds_the_cap_when_missing() {
+        let xml = XML.replace("\t\t<int name=\"FramerateCap\">-1</int>\n", "");
+        let out = apply(&xml, Some(60)).unwrap();
+        assert!(out.contains(r#"<int name="FramerateCap">60</int>"#));
+        assert!(apply("<roblox/>", Some(60)).is_none());
     }
 
     #[test]
-    fn writes_into_a_version_folder() {
+    fn picks_the_newest_player_file() {
         let dir = std::env::temp_dir().join(format!("openblox-fps-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(write_all(std::slice::from_ref(&dir), Some(45)), 1);
-        let s = std::fs::read_to_string(dir.join("ClientSettings/ClientAppSettings.json")).unwrap();
-        assert!(s.contains("45"));
-        assert_eq!(write_all(std::slice::from_ref(&dir), None), 1);
+        for name in ["GlobalBasicSettings_12.xml", "GlobalBasicSettings_13.xml", "GlobalBasicSettings_13_Studio.xml"] {
+            std::fs::write(dir.join(name), XML).unwrap();
+        }
+        let file = write(&dir, Some(45)).unwrap();
+        assert!(file.ends_with("GlobalBasicSettings_13.xml"));
+        assert!(std::fs::read_to_string(&file).unwrap().contains(">45<"));
+        assert!(std::fs::read_to_string(dir.join("GlobalBasicSettings_12.xml")).unwrap().contains(">-1<"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
