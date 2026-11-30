@@ -1,0 +1,13 @@
+# Secrets and user data: never commit
+*.db
+*.db-*
+*.log
+cookies*
+.env
+.env.*
+
+# Build output
+node_modules/
+dist/
+.output/
+target/
