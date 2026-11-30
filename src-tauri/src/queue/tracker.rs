@@ -21,7 +21,7 @@ pub struct Tracker {
     /// Accounts whose URI was opened, oldest first, waiting for a process to appear.
     launching: VecDeque<(i64, Instant)>,
     running: HashMap<u32, i64>,
-    /// Roblox PIDs seen in the last snapshot (including ones Hive did not start).
+    /// Roblox PIDs seen in the last snapshot (including ones OpenBlox did not start).
     known: HashSet<u32>,
 }
 
@@ -37,7 +37,7 @@ impl Tracker {
         self.launching.push_back((id, now));
     }
 
-    /// Clients Hive is responsible for right now (counts toward max_concurrent).
+    /// Clients OpenBlox is responsible for right now (counts toward max_concurrent).
     pub fn active(&self) -> usize {
         self.launching.len() + self.running.len()
     }
@@ -51,7 +51,7 @@ impl Tracker {
         self.running.iter().find(|(_, &a)| a == id).map(|(&p, _)| p)
     }
 
-    /// (account, pid) for every client Hive started that is still running.
+    /// (account, pid) for every client OpenBlox started that is still running.
     pub fn running(&self) -> Vec<(i64, u32)> {
         let mut v: Vec<(i64, u32)> = self.running.iter().map(|(&p, &id)| (id, p)).collect();
         v.sort_unstable();

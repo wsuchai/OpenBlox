@@ -109,7 +109,7 @@ pub struct Settings {
     pub ram_trim: RamTrim,
     /// Kernel object names Roblox uses for its single-instance check; kept in config, not hard-coded.
     pub singleton_names: Vec<String>,
-    /// Closing the window hides Hive to the tray instead of quitting.
+    /// Closing the window hides OpenBlox to the tray instead of quitting.
     pub minimize_to_tray: bool,
 }
 

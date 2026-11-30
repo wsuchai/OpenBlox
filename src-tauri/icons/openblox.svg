@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- OpenBlox: an open box with its lid lifted. Ink #201d1d, cream #fdfcfc (DESIGN.md). -->
+  <rect width="1024" height="1024" rx="200" fill="#201d1d"/>
+  <g stroke="#201d1d" stroke-width="18" stroke-linejoin="round">
+    <!-- lid: top face + left/right edges for thickness -->
+    <polygon points="512,150 731,276 512,402 293,276" fill="#fdfcfc"/>
+    <polygon points="293,276 512,402 512,446 293,320" fill="#d6d1d1"/>
+    <polygon points="512,402 731,276 731,320 512,446" fill="#a8a3a3"/>
+    <!-- box: dark opening, then the two outer faces -->
+    <polygon points="512,470 731,596 512,722 293,596" fill="#3a3535"/>
+    <polygon points="293,596 512,722 512,904 293,778" fill="#fdfcfc"/>
+    <polygon points="512,722 731,596 731,778 512,904" fill="#c9c4c4"/>
+  </g>
+</svg>

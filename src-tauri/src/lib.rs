@@ -70,7 +70,7 @@ pub fn run() {
 
             app.manage(state);
             tray::install(app)?;
-            tracing::info!("hive started, data dir {}", dirs.root.display());
+            tracing::info!("openblox started, data dir {}", dirs.root.display());
             Ok(())
         })
         .on_window_event(tray::on_window_event)
@@ -91,18 +91,18 @@ pub fn run() {
             commands::system::arrange_windows,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Hive");
+        .expect("error while running OpenBlox");
 }
 
 fn init_logging(dirs: &paths::AppDirs) -> tracing_appender::non_blocking::WorkerGuard {
-    let file = tracing_appender::rolling::daily(&dirs.logs, "hive.log");
+    let file = tracing_appender::rolling::daily(&dirs.logs, "openblox.log");
     let (writer, guard) = tracing_appender::non_blocking(file);
     tracing_subscriber::fmt()
         .with_writer(writer)
         .with_ansi(false)
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "hive_lib=info".into()),
+                .unwrap_or_else(|_| "openblox_lib=info".into()),
         )
         .init();
     guard

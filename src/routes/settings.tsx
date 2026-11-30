@@ -101,7 +101,7 @@ function SettingsPage() {
             />
           </Section>
 
-          <Section title="Windows" description="Grid layout for Roblox windows Hive started.">
+          <Section title="Windows" description="Grid layout for Roblox windows OpenBlox started.">
             <SwitchRow
               id="arrange"
               label="Arrange automatically"
@@ -152,11 +152,11 @@ function SettingsPage() {
             />
           </Section>
 
-          <Section title="App" description="Hive itself.">
+          <Section title="App" description="OpenBlox itself.">
             <SwitchRow
               id="tray"
               label="Close to tray"
-              hint="Closing the window keeps Hive running in the tray. Quit from the tray menu."
+              hint="Closing the window keeps OpenBlox running in the tray. Quit from the tray menu."
               checked={draft.minimize_to_tray}
               onChange={(v) => set({ minimize_to_tray: v })}
             />

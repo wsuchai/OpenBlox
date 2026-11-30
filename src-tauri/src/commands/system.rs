@@ -97,7 +97,7 @@ pub struct Arranged {
     running: usize,
 }
 
-/// F11: grid-arrange the windows of clients Hive started.
+/// F11: grid-arrange the windows of clients OpenBlox started.
 #[tauri::command]
 pub fn arrange_windows(state: State<'_, AppState>) -> AppResult<Arranged> {
     let s = state.db.lock().unwrap().get_settings()?;

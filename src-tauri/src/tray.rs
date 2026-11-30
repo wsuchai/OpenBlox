@@ -1,4 +1,4 @@
-//! F13: tray icon. Closing the window hides Hive here when `minimize_to_tray` is on.
+//! F13: tray icon. Closing the window hides OpenBlox here when `minimize_to_tray` is on.
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -51,10 +51,10 @@ fn launch_all(app: &AppHandle) {
 }
 
 pub fn install(app: &tauri::App) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "show", "Show Hive", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "Show OpenBlox", true, None::<&str>)?;
     let launch = MenuItem::with_id(app, "launch_all", "Launch all", true, None::<&str>)?;
     let close = MenuItem::with_id(app, "close_all", "Close all Roblox", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Hive", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit OpenBlox", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[
@@ -67,9 +67,9 @@ pub fn install(app: &tauri::App) -> tauri::Result<()> {
         ],
     )?;
 
-    TrayIconBuilder::with_id("hive")
+    TrayIconBuilder::with_id("openblox")
         .icon(app.default_window_icon().cloned().expect("bundle icon"))
-        .tooltip("Hive")
+        .tooltip("OpenBlox")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {

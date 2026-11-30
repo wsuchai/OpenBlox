@@ -175,7 +175,7 @@ impl Launcher {
         self.emit_progress(&mut inner);
     }
 
-    /// PIDs of clients Hive started that are running, in account order.
+    /// PIDs of clients OpenBlox started that are running, in account order.
     pub fn running_pids(&self) -> Vec<u32> {
         self.inner
             .lock()

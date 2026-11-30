@@ -1,12 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { Settings2, Users } from 'lucide-react'
 
-const WORDMARK = String.raw`
- _     _
-| |__ (_)_   _____
-| '_ \| \ \ / / _ \
-| | | | |\ V /  __/
-|_| |_|_| \_/ \___|`.slice(1)
+import { Logo } from '@/components/logo'
 
 const NAV = [
   { to: '/', label: 'Accounts', icon: Users },
@@ -16,9 +11,9 @@ const NAV = [
 export function AppSidebar() {
   return (
     <aside className="flex w-52 shrink-0 flex-col border-r bg-background">
-      <pre aria-label="Hive" className="px-4 pt-5 pb-4 text-[9px] leading-[1.15] font-bold select-none">
-        {WORDMARK}
-      </pre>
+      <div className="px-4 pt-5 pb-5">
+        <Logo />
+      </div>
       <nav className="flex flex-col gap-px px-2">
         {NAV.map(({ to, label, icon: Icon }) => (
           <Link

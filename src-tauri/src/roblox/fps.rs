@@ -86,7 +86,7 @@ mod tests {
 
     #[test]
     fn writes_into_a_version_folder() {
-        let dir = std::env::temp_dir().join(format!("hive-fps-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openblox-fps-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         assert_eq!(write_all(std::slice::from_ref(&dir), Some(45)), 1);
         let s = std::fs::read_to_string(dir.join("ClientSettings/ClientAppSettings.json")).unwrap();

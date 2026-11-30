@@ -1,4 +1,4 @@
-# Hive
+# OpenBlox
 
 Personal Windows app that stores several Roblox accounts (by cookie, encrypted with DPAPI) and launches them into a game in one click, with a queue and delay. Rust + Tauri 2, TanStack Start (SPA) + shadcn/ui. Runs entirely on your machine; cookies are only ever sent to `*.roblox.com`.
 
@@ -25,7 +25,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## Where data lives
 
-`%APPDATA%\hive\` holds `hive.db` (accounts and settings, cookies as DPAPI ciphertext) and `logs\`. Nothing user-specific is stored in the repo. Only the Windows user who added a cookie can decrypt it.
+`%APPDATA%\openblox\` holds `openblox.db` (accounts and settings, cookies as DPAPI ciphertext) and `logs\`. Nothing user-specific is stored in the repo. Only the Windows user who added a cookie can decrypt it. Data from the old name (`%APPDATA%\hive\hive.db`) is moved here on first launch.
 
 ## Rules
 

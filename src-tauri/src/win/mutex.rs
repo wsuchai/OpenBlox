@@ -57,8 +57,8 @@ mod tests {
     #[test]
     fn second_acquire_sees_first() {
         let names = vec![
-            format!("hive_test_mutex_{}", std::process::id()),
-            format!("hive_test_{}_Event", std::process::id()),
+            format!("openblox_test_mutex_{}", std::process::id()),
+            format!("openblox_test_{}_Event", std::process::id()),
         ];
         let Acquire::Held(guard) = acquire(&names).unwrap() else {
             panic!("first acquire should hold")
