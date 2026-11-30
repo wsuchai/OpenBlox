@@ -15,11 +15,16 @@ pub fn launch_accounts(
         return Err(AppError::Invalid("select accounts to launch".into()));
     }
     let settings = state.db.lock().unwrap().get_settings()?;
-    if settings.multi_instance && state.singleton.lock().unwrap().is_none() && ids.len() > 1 {
-        return Err(AppError::Invalid(
-            "multi-instance is on but not active: Roblox or another launcher holds the lock. Close them and toggle it again."
-                .into(),
-        ));
+    if settings.multi_instance && state.singleton.lock().unwrap().is_none() {
+        // Whatever held the lock at startup may be gone now: try again before refusing.
+        crate::commands::system::apply_multi_instance(&state, true, &settings.singleton_names)?;
+        let active = state.singleton.lock().unwrap().is_some();
+        if !active && ids.len() > 1 {
+            return Err(AppError::Invalid(
+                "multi-instance is on but Roblox or another launcher (e.g. weblauncher) holds the lock. Close them and launch again."
+                    .into(),
+            ));
+        }
     }
     let target = resolve_target(target, &settings).map_err(AppError::Invalid)?;
     if settings.fps_cap.is_some() {

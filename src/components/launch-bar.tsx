@@ -52,6 +52,9 @@ export function LaunchBar() {
       if (n === 0) toast.info('Those accounts are already queued or running')
     } catch (e) {
       toast.error(errorMessage(e))
+    } finally {
+      // Launch retries the multi-instance lock; reflect whether it is held now.
+      api.getMultiInstance().then(setMulti, () => {})
     }
   }
 
