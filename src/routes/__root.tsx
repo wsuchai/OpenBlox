@@ -1,5 +1,5 @@
 import { HeadContent, Outlet, Scripts, createRootRoute, useLocation } from '@tanstack/react-router'
-import { AnimatePresence, MotionConfig, motion } from 'motion/react'
+import { MotionConfig, motion } from 'motion/react'
 import { useEffect } from 'react'
 import { toast } from 'sonner'
 
@@ -56,18 +56,17 @@ function RootLayout() {
         <div className="flex h-screen">
           <AppSidebar />
           <main className="relative flex min-w-0 flex-1 flex-col">
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={pathname}
-                className="flex min-h-0 flex-1 flex-col"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.18, ease: 'easeOut' }}
-              >
-                <Outlet />
-              </motion.div>
-            </AnimatePresence>
+            {/* Entrance only: <Outlet /> always renders the current route, so an exit animation
+                would fade out the new page's content. Remounting by path replays the entrance. */}
+            <motion.div
+              key={pathname}
+              className="flex min-h-0 flex-1 flex-col"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18, ease: 'easeOut' }}
+            >
+              <Outlet />
+            </motion.div>
             <LaunchBar />
           </main>
         </div>

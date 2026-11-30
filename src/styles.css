@@ -101,6 +101,11 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    /* Hidden scrollbars; scrolling still works (wheel, keys, touchpad). */
+    scrollbar-width: none;
+  }
+  *::-webkit-scrollbar {
+    display: none;
   }
   html,
   body {
