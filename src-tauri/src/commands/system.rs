@@ -123,7 +123,9 @@ pub fn arrange_with(s: &Settings, pids: &[u32]) -> AppResult<usize> {
 
 /// F12: set (or clear) Roblox's Max Frame Rate. Returns whether the settings file was written.
 pub fn apply_fps_cap(fps: Option<u32>) -> bool {
-    let Some(dir) = fps::roblox_dir() else { return false };
+    let Some(dir) = fps::roblox_dir() else {
+        return false;
+    };
     match fps::write(&dir, fps) {
         Ok(file) => {
             tracing::info!(?fps, file = %file.display(), "fps cap applied");

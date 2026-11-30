@@ -22,7 +22,11 @@ pub fn apply(xml: &str, fps: Option<u32>) -> Option<String> {
     }
     // No FramerateCap yet: add it as the first property of the settings item.
     let at = xml.find("<Properties>")? + "<Properties>".len();
-    Some(format!("{}\n\t\t\t{OPEN}{value}{CLOSE}{}", &xml[..at], &xml[at..]))
+    Some(format!(
+        "{}\n\t\t\t{OPEN}{value}{CLOSE}{}",
+        &xml[..at],
+        &xml[at..]
+    ))
 }
 
 /// The player's settings file: the highest-numbered GlobalBasicSettings_<n>.xml (not the Studio one).
@@ -49,8 +53,8 @@ pub fn roblox_dir() -> Option<PathBuf> {
 
 /// Writes the cap. Clients read it when they start; a client that exits may save its own value back.
 pub fn write(roblox_dir: &Path, fps: Option<u32>) -> Result<PathBuf, String> {
-    let file = settings_file(roblox_dir)
-        .ok_or("GlobalBasicSettings not found: open Roblox once first")?;
+    let file =
+        settings_file(roblox_dir).ok_or("GlobalBasicSettings not found: open Roblox once first")?;
     let xml = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
     let next = apply(&xml, fps).ok_or("GlobalBasicSettings has an unexpected format")?;
     if next != xml {
@@ -85,13 +89,21 @@ mod tests {
     fn picks_the_newest_player_file() {
         let dir = std::env::temp_dir().join(format!("openblox-fps-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for name in ["GlobalBasicSettings_12.xml", "GlobalBasicSettings_13.xml", "GlobalBasicSettings_13_Studio.xml"] {
+        for name in [
+            "GlobalBasicSettings_12.xml",
+            "GlobalBasicSettings_13.xml",
+            "GlobalBasicSettings_13_Studio.xml",
+        ] {
             std::fs::write(dir.join(name), XML).unwrap();
         }
         let file = write(&dir, Some(45)).unwrap();
         assert!(file.ends_with("GlobalBasicSettings_13.xml"));
         assert!(std::fs::read_to_string(&file).unwrap().contains(">45<"));
-        assert!(std::fs::read_to_string(dir.join("GlobalBasicSettings_12.xml")).unwrap().contains(">-1<"));
+        assert!(
+            std::fs::read_to_string(dir.join("GlobalBasicSettings_12.xml"))
+                .unwrap()
+                .contains(">-1<")
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
