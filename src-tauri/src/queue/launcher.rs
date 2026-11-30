@@ -45,6 +45,8 @@ pub const MAX_REJOIN_ATTEMPTS: u32 = 5;
 const STABLE_AFTER: Duration = Duration::from_secs(600);
 /// Presence is only trusted once a client has had time to load into the game.
 const PRESENCE_GRACE: Duration = Duration::from_secs(120);
+/// Roblox can report an account in game this long after its client closed.
+const PRESENCE_LAG: Duration = Duration::from_secs(120);
 
 /// 1 -> base, 2 -> 2x base, ... capped at 20x base (30 s base: 30 s ... 10 min).
 pub fn backoff(base: Duration, attempt: u32) -> Duration {
@@ -63,6 +65,10 @@ struct Inner {
     rejoin_attempts: HashMap<i64, u32>,
     running_since: HashMap<i64, Instant>,
     presence_misses: HashMap<i64, u8>,
+    /// Shown as running because Roblox reports them in a game OpenBlox did not start.
+    external: HashSet<i64>,
+    /// When each account last stopped running here. Presence lags, so these are not re-adopted at once.
+    stopped_at: HashMap<i64, Instant>,
 }
 
 pub struct Launcher {
@@ -122,7 +128,13 @@ impl Launcher {
     }
 
     fn set_run(&self, inner: &mut Inner, id: i64, state: RunState, pid: Option<u32>) {
-        inner.run.insert(id, state);
+        let was = inner.run.insert(id, state);
+        if matches!(state, RunState::Idle | RunState::Crashed) {
+            inner.external.remove(&id);
+            if was == Some(RunState::Running) {
+                inner.stopped_at.insert(id, Instant::now());
+            }
+        }
         self.sink.run_state(id, state, pid);
     }
 
@@ -191,7 +203,8 @@ impl Launcher {
     pub fn reset_tracked(&self) -> Vec<i64> {
         self.stop();
         let mut inner = self.inner.lock().unwrap();
-        let ids = inner.tracker.clear();
+        let mut ids = inner.tracker.clear();
+        ids.extend(inner.external.iter().copied());
         inner.running_since.clear();
         inner.presence_misses.clear();
         inner.rejoin_attempts.clear();
@@ -455,6 +468,66 @@ impl Launcher {
                         self.os.kill(pid);
                     }
                 }
+            }
+        }
+    }
+
+    /// Shows accounts that are in a game OpenBlox did not start (opened by hand, or before a
+    /// restart) as running, and back to idle once they leave. Accounts OpenBlox tracks are skipped.
+    pub async fn sync_presence(self: &Arc<Self>) {
+        let Ok(rows) = self.db.lock().unwrap().list_accounts() else {
+            return;
+        };
+        for row in rows {
+            if row.status == Status::Expired {
+                continue;
+            }
+            let id = row.id;
+            {
+                let inner = self.inner.lock().unwrap();
+                let state = inner.run.get(&id).copied().unwrap_or_default();
+                let ours = state != RunState::Idle && !inner.external.contains(&id);
+                let just_stopped = inner
+                    .stopped_at
+                    .get(&id)
+                    .is_some_and(|t| t.elapsed() < PRESENCE_LAG);
+                if ours || just_stopped {
+                    continue;
+                }
+            }
+            let Ok(cookie) = self
+                .db
+                .lock()
+                .unwrap()
+                .cookie_enc(id)
+                .and_then(|e| dpapi::unprotect(&e))
+            else {
+                continue;
+            };
+            let presence = match self
+                .api
+                .presence(&Cookie::from_secret(cookie), row.user_id)
+                .await
+            {
+                Ok(p) => p,
+                Err(e) => {
+                    tracing::info!(account = id, error = %e, "presence sync failed");
+                    continue;
+                }
+            };
+            let mut inner = self.inner.lock().unwrap();
+            let state = inner.run.get(&id).copied().unwrap_or_default();
+            let external = inner.external.contains(&id);
+            match presence {
+                Presence::InGame if state == RunState::Idle => {
+                    tracing::info!(account = id, "in a game OpenBlox did not start");
+                    self.set_run(&mut inner, id, RunState::Running, None);
+                    inner.external.insert(id);
+                }
+                Presence::Online | Presence::Offline if external => {
+                    self.set_run(&mut inner, id, RunState::Idle, None);
+                }
+                _ => {}
             }
         }
     }
@@ -775,6 +848,32 @@ mod tests {
         assert_eq!(os.pids.lock().unwrap().len(), 1, "one miss is tolerated");
         l2.check_presence().await;
         assert!(os.pids.lock().unwrap().is_empty(), "second miss kills");
+    }
+
+    #[tokio::test]
+    async fn presence_shows_games_openblox_did_not_start() {
+        let (l, rec, os, ids) = setup(&[("a", 1), ("b", 2)], fast());
+        let api = Arc::new(MockRoblox::default().valid("a", 1, "u").valid("b", 2, "u"));
+        api.set_presence(1, Presence::InGame);
+        api.set_presence(2, Presence::Online);
+        let l = Launcher::new(api.clone(), l.db.clone(), os.clone(), rec.clone());
+
+        l.sync_presence().await;
+        assert_eq!(l.run_state(ids[0]), RunState::Running);
+        assert_eq!(l.run_state(ids[1]), RunState::Idle);
+        assert_eq!(
+            l.enqueue(&ids[..1], LaunchTarget::Place { place_id: 1 }),
+            0,
+            "never launches an account that is already in a game"
+        );
+
+        api.set_presence(1, Presence::Offline);
+        l.sync_presence().await;
+        assert_eq!(l.run_state(ids[0]), RunState::Idle);
+        // Presence lags behind a closed client: not adopted again straight away.
+        api.set_presence(1, Presence::InGame);
+        l.sync_presence().await;
+        assert_eq!(l.run_state(ids[0]), RunState::Idle);
     }
 
     #[test]

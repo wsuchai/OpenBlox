@@ -10,11 +10,19 @@ fn refreshed() -> System {
     sys
 }
 
+/// Game clients only. Roblox's tray process is also RobloxPlayerBeta.exe (`--launch-to-tray`);
+/// counting it would hand an account a PID that is not its game.
 pub fn roblox_pids() -> HashSet<u32> {
-    refreshed()
-        .processes()
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_cmd(sysinfo::UpdateKind::OnlyIfNotSet),
+    );
+    sys.processes()
         .iter()
         .filter(|(_, p)| p.name().eq_ignore_ascii_case(PLAYER))
+        .filter(|(_, p)| !p.cmd().iter().any(|a| a == "--launch-to-tray"))
         .map(|(pid, _)| pid.as_u32())
         .collect()
 }

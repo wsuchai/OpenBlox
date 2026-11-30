@@ -51,6 +51,15 @@ pub fn run() {
                     presence.check_presence().await;
                 }
             });
+            // Accounts in a game OpenBlox did not start show as running. First pass right after startup.
+            let sync = state.launcher.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                loop {
+                    sync.sync_presence().await;
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                }
+            });
 
             let launcher = state.launcher.clone();
             let db = state.db.clone();
