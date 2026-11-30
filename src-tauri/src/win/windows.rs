@@ -4,9 +4,9 @@ use std::collections::HashMap;
 
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT, TRUE};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    SetWindowPos, ShowWindow, SystemParametersInfoW, SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOZORDER,
-    SW_RESTORE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    EnumWindows, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic,
+    IsWindowVisible, SetWindowPos, ShowWindow, SystemParametersInfoW, SPI_GETWORKAREA,
+    SWP_NOACTIVATE, SWP_NOZORDER, SW_RESTORE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
 };
 
 /// "4x3" → (4, 3). Both parts must be ≥ 1.
@@ -62,16 +62,47 @@ fn work_area_origin() -> (i32, i32) {
     }
 }
 
+/// Sizes `hwnd` to `cell` at the origin and returns the size Windows actually gave it, if larger.
+fn grow_to_actual(hwnd: HWND, cell: (u32, u32), (ox, oy): (i32, i32)) -> (u32, u32) {
+    let mut r = RECT::default();
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            HWND::default(),
+            ox,
+            oy,
+            cell.0 as i32,
+            cell.1 as i32,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        if GetWindowRect(hwnd, &mut r).is_err() {
+            return cell;
+        }
+    }
+    let (w, h) = (
+        (r.right - r.left).max(0) as u32,
+        (r.bottom - r.top).max(0) as u32,
+    );
+    (cell.0.max(w), cell.1.max(h))
+}
+
 /// Places the windows of `pids` (in order) on the grid. Returns how many windows were found and moved.
+///
+/// Roblox enforces a minimum window size (about 816×638 on the dev machine), so a smaller cell is
+/// clamped by Roblox. The grid step grows to the real size of the windows to keep them from overlapping.
 pub fn arrange(pids: &[u32], grid: (u32, u32), cell: (u32, u32)) -> usize {
     let windows = main_windows();
     let origin = work_area_origin();
+    let mut step = cell;
     let mut moved = 0;
     for &pid in pids {
         let Some(&hwnd) = windows.get(&pid) else {
             continue;
         };
-        let (x, y) = cell_origin(moved, grid, cell, origin);
+        if moved == 0 {
+            step = grow_to_actual(hwnd, cell, origin);
+        }
+        let (x, y) = cell_origin(moved, grid, step, origin);
         unsafe {
             if IsIconic(hwnd).as_bool() {
                 let _ = ShowWindow(hwnd, SW_RESTORE);

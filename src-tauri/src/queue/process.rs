@@ -51,3 +51,30 @@ pub fn roblox_exes() -> Vec<std::path::PathBuf> {
         .filter_map(|p| p.exe().map(|e| e.to_path_buf()))
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Needs a running Roblox client: `cargo test -- --ignored live_roblox`.
+    #[test]
+    #[ignore]
+    fn live_roblox_pids() {
+        let mut sys = System::new();
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing(),
+        );
+        let names: Vec<String> = sys
+            .processes()
+            .values()
+            .map(|p| p.name().to_string_lossy().into_owned())
+            .filter(|n| n.to_lowercase().contains("roblox"))
+            .collect();
+        println!("names containing roblox: {names:?}");
+        println!("roblox_pids: {:?}", roblox_pids());
+        println!("exes: {:?}", roblox_exes());
+        assert!(!roblox_pids().is_empty());
+    }
+}
