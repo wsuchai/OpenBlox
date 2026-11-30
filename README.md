@@ -2,9 +2,8 @@
 
 Personal Windows app that stores several Roblox accounts (by cookie, encrypted with DPAPI) and launches them into a game in one click, with a queue and delay. Rust + Tauri 2, TanStack Start (SPA) + shadcn/ui. Runs entirely on your machine; cookies are only ever sent to `*.roblox.com`.
 
-- Spec and milestones: [docs/PLAN.md](docs/PLAN.md)
+- Spec, plan and spike findings live in `docs/` locally (not in the repo).
 - UI theme: [DESIGN.md](DESIGN.md) (read before writing UI)
-- M0 spike findings: [docs/spike-notes.md](docs/spike-notes.md)
 
 ## Setup (Windows 10/11 only)
 

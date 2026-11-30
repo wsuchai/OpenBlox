@@ -15,3 +15,6 @@ target/
 .nitro/
 *.local
 src-tauri/gen/schemas/
+
+# Local-only notes (spec, plan, spike findings): never pushed
+docs/
