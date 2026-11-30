@@ -42,7 +42,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_WITH_UPDATER_PUBLIC_KEY",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE3ODQ0QTBCM0QwMjc4NDIKUldSQ2VBSTlDMHFFRnpCQi92WEVhYmRxMUxkdjVQWXhCdlMwTGQ4U1FydDI4TW01NlVnYUR5TFcK",
       "endpoints": [
         "https://github.com/wsuchai/OpenBlox/releases/latest/download/latest.json"
       ],
