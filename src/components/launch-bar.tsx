@@ -9,14 +9,14 @@ import { Progress } from '@/components/ui/progress'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { accounts, useAccounts } from '@/lib/accounts-store'
-import { api, errorMessage } from '@/lib/api'
+import { api, errorMessage, type MultiStatus } from '@/lib/api'
 import { buildTarget, parsePlace } from '@/lib/target'
 
 export function LaunchBar() {
   const { selected, queue, accounts: list } = useAccounts()
   const [place, setPlace] = useState('')
   const [jobId, setJobId] = useState('')
-  const [multi, setMulti] = useState<{ enabled: boolean; active: boolean } | null>(null)
+  const [multi, setMulti] = useState<MultiStatus | null>(null)
   const [finding, setFinding] = useState(false)
 
   useEffect(() => {
@@ -61,8 +61,8 @@ export function LaunchBar() {
   async function toggleMulti(enabled: boolean) {
     try {
       const r = await api.setMultiInstance(enabled)
-      setMulti({ enabled, active: enabled && r.ok })
-      if (enabled && r.roblox_running) toast.warning('Roblox, or another launcher, already holds the single-instance lock. Close Roblox and other launchers, then turn this on again.')
+      setMulti({ enabled, active: enabled && r.ok, external: r.external })
+      if (enabled && !r.ok) toast.warning('A Roblox window is open and holds the single-instance lock. Close every Roblox window, then turn this on again.')
     } catch (e) {
       toast.error(errorMessage(e))
     }
@@ -143,14 +143,16 @@ export function LaunchBar() {
                 disabled={multi === null}
               />
               <Label htmlFor="multi" className={multiWarn ? 'text-status-warn' : undefined}>
-                Multi{multiWarn ? ' [!]' : ''}
+                Multi{multiWarn ? ' [!]' : multi?.external ? ' (external)' : ''}
               </Label>
             </div>
           </TooltipTrigger>
           <TooltipContent>
             {multiWarn
-              ? 'On, but not active: Roblox or another launcher (e.g. weblauncher) holds the lock. Close them and toggle again.'
-              : 'Hold Roblox’s single-instance lock so several clients can run.'}
+              ? 'On, but blocked: a Roblox window that was already open holds the lock. Close every Roblox window and launch again.'
+              : multi?.external
+                ? 'Another launcher (e.g. weblauncher) holds Roblox’s single-instance lock, which already lets several clients run.'
+                : 'Hold Roblox’s single-instance lock so several clients can run.'}
           </TooltipContent>
         </Tooltip>
       </div>

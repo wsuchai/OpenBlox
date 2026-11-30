@@ -6,7 +6,7 @@ use crate::queue::process;
 use crate::roblox::fps;
 use crate::state::AppState;
 use crate::store::models::Settings;
-use crate::win::mutex::{self, Acquire};
+use crate::win::mutex::{self, Acquire, SingletonGuard};
 use crate::win::{memory, windows};
 
 #[derive(Serialize)]
@@ -22,13 +22,32 @@ pub fn close_all_roblox(state: State<'_, AppState>) -> Killed {
     Killed { killed }
 }
 
-#[derive(Serialize)]
-pub struct MultiInstance {
-    ok: bool,
-    roblox_running: bool,
+/// Whether several Roblox clients can run, and who makes it possible.
+pub enum Multi {
+    Off,
+    /// OpenBlox holds Roblox's single-instance objects.
+    Held {
+        _guard: SingletonGuard,
+    },
+    /// Another launcher (e.g. weblauncher) holds them. Any non-Roblox holder that took them before
+    /// the clients started gives the same effect, so launching is safe.
+    External,
 }
 
-/// Turning on takes Roblox's single-instance objects; it fails if a Roblox client already holds them.
+impl Multi {
+    pub fn active(&self) -> bool {
+        !matches!(self, Multi::Off)
+    }
+}
+
+#[derive(Serialize)]
+pub struct MultiInstance {
+    pub ok: bool,
+    pub roblox_running: bool,
+    pub external: bool,
+}
+
+/// Turning on takes Roblox's single-instance objects, or accepts another launcher's hold on them.
 /// The setting is saved either way so the choice survives a restart.
 #[tauri::command]
 pub fn set_multi_instance(state: State<'_, AppState>, enabled: bool) -> AppResult<MultiInstance> {
@@ -38,6 +57,13 @@ pub fn set_multi_instance(state: State<'_, AppState>, enabled: bool) -> AppResul
     apply_multi_instance(&state, enabled, &settings.singleton_names)
 }
 
+/// What to do when the objects already exist and OpenBlox does not hold them.
+/// No Roblox client open → a launcher holds them: external. Clients open → only trust it if it was
+/// already external before they started; otherwise the holder may be a client itself.
+pub fn classify_held_elsewhere(roblox_running: bool, was_external: bool) -> bool {
+    !roblox_running || was_external
+}
+
 pub fn apply_multi_instance(
     state: &AppState,
     enabled: bool,
@@ -45,32 +71,51 @@ pub fn apply_multi_instance(
 ) -> AppResult<MultiInstance> {
     let mut slot = state.singleton.lock().unwrap();
     if !enabled {
-        *slot = None;
+        *slot = Multi::Off;
         return Ok(MultiInstance {
             ok: true,
             roblox_running: false,
+            external: false,
         });
     }
-    if slot.is_some() {
+    if matches!(*slot, Multi::Held { .. }) {
         return Ok(MultiInstance {
             ok: true,
             roblox_running: false,
+            external: false,
         });
     }
+    let was_external = matches!(*slot, Multi::External);
     Ok(match mutex::acquire(names)? {
         Acquire::Held(guard) => {
-            *slot = Some(guard);
-            tracing::info!("multi-instance on");
+            *slot = Multi::Held { _guard: guard };
+            tracing::info!("multi-instance on (held by OpenBlox)");
             MultiInstance {
                 ok: true,
                 roblox_running: false,
+                external: false,
             }
         }
-        Acquire::RobloxRunning => {
-            tracing::warn!("multi-instance: singleton already held (Roblox or another launcher)");
-            MultiInstance {
-                ok: false,
-                roblox_running: true,
+        Acquire::HeldElsewhere => {
+            let roblox_running = !process::roblox_pids().is_empty();
+            if classify_held_elsewhere(roblox_running, was_external) {
+                if !was_external {
+                    tracing::info!("multi-instance on (held by another launcher)");
+                }
+                *slot = Multi::External;
+                MultiInstance {
+                    ok: true,
+                    roblox_running,
+                    external: true,
+                }
+            } else {
+                tracing::warn!("multi-instance: lock held while a Roblox client is open");
+                *slot = Multi::Off;
+                MultiInstance {
+                    ok: false,
+                    roblox_running,
+                    external: false,
+                }
             }
         }
     })
@@ -80,15 +125,39 @@ pub fn apply_multi_instance(
 pub struct MultiInstanceStatus {
     enabled: bool,
     active: bool,
+    external: bool,
 }
 
 #[tauri::command]
 pub fn get_multi_instance(state: State<'_, AppState>) -> AppResult<MultiInstanceStatus> {
     let enabled = state.db.lock().unwrap().get_settings()?.multi_instance;
+    let slot = state.singleton.lock().unwrap();
     Ok(MultiInstanceStatus {
         enabled,
-        active: state.singleton.lock().unwrap().is_some(),
+        active: slot.active(),
+        external: matches!(*slot, Multi::External),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::classify_held_elsewhere;
+
+    #[test]
+    fn external_holder_rules() {
+        assert!(
+            classify_held_elsewhere(false, false),
+            "no client open: a launcher holds it"
+        );
+        assert!(
+            classify_held_elsewhere(true, true),
+            "clients started under the external hold"
+        );
+        assert!(
+            !classify_held_elsewhere(true, false),
+            "a client may be the holder"
+        );
+    }
 }
 
 #[derive(Serialize)]

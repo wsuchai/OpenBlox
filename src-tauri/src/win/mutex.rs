@@ -25,8 +25,8 @@ pub struct SingletonGuard {
 
 pub enum Acquire {
     Held(SingletonGuard),
-    /// Another process (a running Roblox) already owns at least one object. Nothing is held.
-    RobloxRunning,
+    /// Another process (a Roblox client or another launcher) already has at least one object. Nothing is held.
+    HeldElsewhere,
 }
 
 /// Names ending in "Event" are created as events, everything else as mutexes (matches what Roblox uses).
@@ -45,7 +45,7 @@ pub fn acquire(names: &[String]) -> AppResult<Acquire> {
         handles.push(Owned(handle));
     }
     if existed {
-        return Ok(Acquire::RobloxRunning); // handles drop here
+        return Ok(Acquire::HeldElsewhere); // handles drop here
     }
     Ok(Acquire::Held(SingletonGuard { _handles: handles }))
 }
@@ -63,7 +63,7 @@ mod tests {
         let Acquire::Held(guard) = acquire(&names).unwrap() else {
             panic!("first acquire should hold")
         };
-        assert!(matches!(acquire(&names).unwrap(), Acquire::RobloxRunning));
+        assert!(matches!(acquire(&names).unwrap(), Acquire::HeldElsewhere));
         drop(guard);
         assert!(matches!(acquire(&names).unwrap(), Acquire::Held(_)));
     }
