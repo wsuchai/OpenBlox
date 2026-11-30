@@ -9,6 +9,7 @@ import type {
   LaunchTarget,
   QueueProgressEvent,
   RunStateEvent,
+  Server,
   Settings,
 } from './types'
 
@@ -33,6 +34,8 @@ export const api = {
   setMultiInstance: (enabled: boolean) =>
     invoke<{ ok: boolean; roblox_running: boolean }>('set_multi_instance', { enabled }),
   getMultiInstance: () => invoke<{ enabled: boolean; active: boolean }>('get_multi_instance'),
+  findServer: (placeId: number, slots: number) => invoke<Server>('find_server', { placeId, slots }),
+  arrangeWindows: () => invoke<{ arranged: number; running: number }>('arrange_windows'),
 }
 
 type Events = {

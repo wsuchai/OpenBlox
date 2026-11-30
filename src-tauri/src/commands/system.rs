@@ -1,10 +1,13 @@
 use serde::Serialize;
 use tauri::State;
 
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::queue::process;
+use crate::roblox::fps;
 use crate::state::AppState;
+use crate::store::models::Settings;
 use crate::win::mutex::{self, Acquire};
+use crate::win::{memory, windows};
 
 #[derive(Serialize)]
 pub struct Killed {
@@ -64,7 +67,7 @@ pub fn apply_multi_instance(
             }
         }
         Acquire::RobloxRunning => {
-            tracing::warn!("multi-instance: Roblox already running");
+            tracing::warn!("multi-instance: singleton already held (Roblox or another launcher)");
             MultiInstance {
                 ok: false,
                 roblox_running: true,
@@ -86,4 +89,79 @@ pub fn get_multi_instance(state: State<'_, AppState>) -> AppResult<MultiInstance
         enabled,
         active: state.singleton.lock().unwrap().is_some(),
     })
+}
+
+#[derive(Serialize)]
+pub struct Arranged {
+    arranged: usize,
+    running: usize,
+}
+
+/// F11: grid-arrange the windows of clients Hive started.
+#[tauri::command]
+pub fn arrange_windows(state: State<'_, AppState>) -> AppResult<Arranged> {
+    let s = state.db.lock().unwrap().get_settings()?;
+    let pids = state.launcher.running_pids();
+    let arranged = arrange_with(&s, &pids)?;
+    Ok(Arranged {
+        arranged,
+        running: pids.len(),
+    })
+}
+
+pub fn arrange_with(s: &Settings, pids: &[u32]) -> AppResult<usize> {
+    let grid = windows::parse_pair(&s.windows.grid)
+        .ok_or_else(|| AppError::Invalid(format!("bad grid {:?}, use e.g. 4x3", s.windows.grid)))?;
+    let cell = windows::parse_pair(&s.windows.cell).ok_or_else(|| {
+        AppError::Invalid(format!(
+            "bad cell size {:?}, use e.g. 480x270",
+            s.windows.cell
+        ))
+    })?;
+    Ok(windows::arrange(pids, grid, cell))
+}
+
+/// F12: write (or clear) the FPS cap into every Roblox install found. Returns files written.
+pub fn apply_fps_cap(fps: Option<u32>) -> usize {
+    let dirs = fps::version_dirs(&process::roblox_exes());
+    let n = fps::write_all(&dirs, fps);
+    tracing::info!(?fps, folders = dirs.len(), written = n, "fps cap applied");
+    n
+}
+
+/// Runs every watcher tick (blocking thread): auto-arrange when the running set changes, RAM trim on its interval.
+pub struct Housekeeping {
+    arranged: Vec<u32>,
+    last_trim: std::time::Instant,
+}
+
+impl Default for Housekeeping {
+    fn default() -> Self {
+        Housekeeping {
+            arranged: Vec::new(),
+            last_trim: std::time::Instant::now(),
+        }
+    }
+}
+
+impl Housekeeping {
+    pub fn tick(&mut self, s: &Settings, running: &[u32]) {
+        if s.windows.auto_arrange && !running.is_empty() && running != self.arranged.as_slice() {
+            // Windows appear a few seconds after the process; retry until every client is placed.
+            if let Ok(n) = arrange_with(s, running) {
+                if n == running.len() {
+                    self.arranged = running.to_vec();
+                }
+            }
+        }
+        if running.is_empty() {
+            self.arranged.clear();
+        }
+        let every = std::time::Duration::from_secs(s.ram_trim.interval_secs.max(30));
+        if s.ram_trim.enabled && !running.is_empty() && self.last_trim.elapsed() >= every {
+            self.last_trim = std::time::Instant::now();
+            let n = memory::trim(running);
+            tracing::info!(trimmed = n, "ram trim");
+        }
+    }
 }

@@ -13,8 +13,15 @@ pub fn get_settings(state: State<'_, AppState>) -> AppResult<Settings> {
 #[tauri::command]
 pub fn save_settings(state: State<'_, AppState>, mut settings: Settings) -> AppResult<Settings> {
     settings.validate().map_err(AppError::Invalid)?;
-    let db = state.db.lock().unwrap();
-    settings.multi_instance = db.get_settings()?.multi_instance;
-    db.save_settings(&settings)?;
+    let previous = {
+        let db = state.db.lock().unwrap();
+        let previous = db.get_settings()?;
+        settings.multi_instance = previous.multi_instance;
+        db.save_settings(&settings)?;
+        previous
+    };
+    if previous.fps_cap != settings.fps_cap {
+        crate::commands::system::apply_fps_cap(settings.fps_cap);
+    }
     Ok(settings)
 }

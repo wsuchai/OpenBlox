@@ -56,6 +56,9 @@ impl Os for TauriOs {
     fn roblox_pids(&self) -> HashSet<u32> {
         process::roblox_pids()
     }
+    fn kill(&self, pid: u32) -> bool {
+        process::kill_roblox(pid)
+    }
 }
 
 #[derive(Serialize, Clone)]

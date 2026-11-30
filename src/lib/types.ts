@@ -32,7 +32,10 @@ export type Settings = {
   windows: { auto_arrange: boolean; grid: string; cell: string }
   ram_trim: { enabled: boolean; interval_secs: number }
   singleton_names: string[]
+  minimize_to_tray: boolean
 }
+
+export type Server = { jobId: string; playing: number; maxPlayers: number; ping: number | null }
 
 export type AddResult = {
   added: number

@@ -2,7 +2,7 @@
 //! `max_concurrent` clients tracked at once. Stoppable mid-queue.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -11,7 +11,7 @@ use serde::Serialize;
 use super::tracker::{Change, Tracker};
 use crate::accounts::{now, StatusEvent};
 use crate::roblox::launch_uri::{self, LaunchTarget};
-use crate::roblox::{RobloxApi, RobloxError};
+use crate::roblox::{Presence, RobloxApi, RobloxError};
 use crate::secret::Cookie;
 use crate::store::db::Db;
 use crate::store::models::{RunState, Settings, Status};
@@ -36,6 +36,19 @@ pub trait Sink: Send + Sync {
 pub trait Os: Send + Sync {
     fn open_uri(&self, uri: &str) -> Result<(), String>;
     fn roblox_pids(&self) -> HashSet<u32>;
+    fn kill(&self, pid: u32) -> bool;
+}
+
+/// Rejoin gives up after this many consecutive attempts.
+pub const MAX_REJOIN_ATTEMPTS: u32 = 5;
+/// Running this long counts as stable: the attempt counter resets.
+const STABLE_AFTER: Duration = Duration::from_secs(600);
+/// Presence is only trusted once a client has had time to load into the game.
+const PRESENCE_GRACE: Duration = Duration::from_secs(120);
+
+/// 1 -> base, 2 -> 2x base, ... capped at 20x base (30 s base: 30 s ... 10 min).
+pub fn backoff(base: Duration, attempt: u32) -> Duration {
+    (base * 2u32.saturating_pow(attempt.saturating_sub(1))).min(base * 20)
 }
 
 #[derive(Default)]
@@ -45,17 +58,25 @@ struct Inner {
     run: HashMap<i64, RunState>,
     progress: Progress,
     worker: bool,
+    /// Last target per account, reused by rejoin.
+    targets: HashMap<i64, LaunchTarget>,
+    rejoin_attempts: HashMap<i64, u32>,
+    running_since: HashMap<i64, Instant>,
+    presence_misses: HashMap<i64, u8>,
 }
 
 pub struct Launcher {
     inner: Mutex<Inner>,
     stop: AtomicBool,
+    /// Bumped by stop / close all so pending rejoins cancel themselves.
+    epoch: AtomicU64,
     api: Arc<dyn RobloxApi>,
     db: Arc<Mutex<Db>>,
     os: Arc<dyn Os>,
     sink: Arc<dyn Sink>,
     /// Shortened in tests.
     tick: Duration,
+    rejoin_base: Duration,
 }
 
 impl Launcher {
@@ -68,17 +89,21 @@ impl Launcher {
         Arc::new(Launcher {
             inner: Mutex::new(Inner::default()),
             stop: AtomicBool::new(false),
+            epoch: AtomicU64::new(0),
             api,
             db,
             os,
             sink,
             tick: Duration::from_millis(250),
+            rejoin_base: Duration::from_secs(30),
         })
     }
 
     #[cfg(test)]
     fn with_tick(mut self: Arc<Self>, tick: Duration) -> Arc<Self> {
-        Arc::get_mut(&mut self).unwrap().tick = tick;
+        let me = Arc::get_mut(&mut self).unwrap();
+        me.tick = tick;
+        me.rejoin_base = tick * 2;
         self
     }
 
@@ -123,6 +148,7 @@ impl Launcher {
                 continue;
             }
             inner.queue.push_back((id, target.clone()));
+            inner.targets.insert(id, target.clone());
             self.set_run(&mut inner, id, RunState::Queued, None);
             added += 1;
         }
@@ -139,6 +165,7 @@ impl Launcher {
     /// Stops the queue: launches already in flight continue, queued ones go back to idle.
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
+        self.epoch.fetch_add(1, Ordering::SeqCst);
         let mut inner = self.inner.lock().unwrap();
         let drained: Vec<i64> = inner.queue.drain(..).map(|(id, _)| id).collect();
         for id in drained {
@@ -148,11 +175,26 @@ impl Launcher {
         self.emit_progress(&mut inner);
     }
 
+    /// PIDs of clients Hive started that are running, in account order.
+    pub fn running_pids(&self) -> Vec<u32> {
+        self.inner
+            .lock()
+            .unwrap()
+            .tracker
+            .running()
+            .into_iter()
+            .map(|(_, pid)| pid)
+            .collect()
+    }
+
     /// Stop the queue, forget tracked clients, and mark them idle. Returns their ids.
     pub fn reset_tracked(&self) -> Vec<i64> {
         self.stop();
         let mut inner = self.inner.lock().unwrap();
         let ids = inner.tracker.clear();
+        inner.running_since.clear();
+        inner.presence_misses.clear();
+        inner.rejoin_attempts.clear();
         for &id in &ids {
             self.set_run(&mut inner, id, RunState::Idle, None);
         }
@@ -281,23 +323,140 @@ impl Launcher {
     }
 
     /// One watcher pass. Cheap no-op when nothing is tracked.
-    pub fn poll(&self) {
+    pub fn poll(self: &Arc<Self>) {
         if !self.inner.lock().unwrap().tracker.is_tracking() {
             return;
         }
         let pids = self.os.roblox_pids();
+        let auto_rejoin = self.settings().auto_rejoin;
+        let now = Instant::now();
         let mut inner = self.inner.lock().unwrap();
-        let changes = inner.tracker.observe(&pids, Instant::now());
+
+        // Long-running clients earn a fresh set of rejoin attempts.
+        let stable: Vec<i64> = inner
+            .running_since
+            .iter()
+            .filter(|(_, &t)| now.duration_since(t) >= STABLE_AFTER)
+            .map(|(&id, _)| id)
+            .collect();
+        for id in stable {
+            inner.rejoin_attempts.remove(&id);
+        }
+
+        let changes = inner.tracker.observe(&pids, now);
         if changes.is_empty() {
             return;
         }
         for Change { id, run_state, pid } in changes {
-            if run_state == RunState::Crashed {
-                tracing::warn!(account = id, "client exited or never started");
+            match run_state {
+                RunState::Running => {
+                    inner.running_since.insert(id, now);
+                }
+                RunState::Crashed => {
+                    tracing::warn!(account = id, "client exited or never started");
+                    inner.running_since.remove(&id);
+                    inner.presence_misses.remove(&id);
+                    if auto_rejoin {
+                        self.schedule_rejoin(&mut inner, id);
+                    }
+                }
+                _ => {}
             }
             self.set_run(&mut inner, id, run_state, pid);
         }
         self.emit_progress(&mut inner);
+    }
+
+    fn schedule_rejoin(self: &Arc<Self>, inner: &mut Inner, id: i64) {
+        let Some(target) = inner.targets.get(&id).cloned() else {
+            return;
+        };
+        let attempt = {
+            let a = inner.rejoin_attempts.entry(id).or_insert(0);
+            *a += 1;
+            *a
+        };
+        if attempt > MAX_REJOIN_ATTEMPTS {
+            self.sink.error(
+                format!("gave up rejoining after {MAX_REJOIN_ATTEMPTS} attempts"),
+                Some(id),
+            );
+            return;
+        }
+        let delay = backoff(self.rejoin_base, attempt);
+        tracing::info!(
+            account = id,
+            attempt,
+            delay_s = delay.as_secs(),
+            "rejoin scheduled"
+        );
+        let epoch = self.epoch.load(Ordering::SeqCst);
+        let me = self.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(delay).await;
+            let still_crashed = me.run_state(id) == RunState::Crashed;
+            if me.epoch.load(Ordering::SeqCst) == epoch
+                && still_crashed
+                && me.settings().auto_rejoin
+            {
+                me.enqueue(&[id], target);
+            }
+        });
+    }
+
+    /// Kills clients whose account Roblox reports as not in a game twice in a row.
+    /// The watcher then sees the exit and rejoin takes over.
+    pub async fn check_presence(self: &Arc<Self>) {
+        if !self.settings().auto_rejoin {
+            return;
+        }
+        let now = Instant::now();
+        let due: Vec<(i64, u32)> = {
+            let inner = self.inner.lock().unwrap();
+            inner
+                .tracker
+                .running()
+                .into_iter()
+                .filter(|(id, _)| {
+                    inner
+                        .running_since
+                        .get(id)
+                        .is_some_and(|t| now.duration_since(*t) >= PRESENCE_GRACE)
+                })
+                .collect()
+        };
+        for (id, pid) in due {
+            let (user_id, cookie) = {
+                let db = self.db.lock().unwrap();
+                let Ok(row) = db.account(id) else { continue };
+                let Ok(cookie) = db.cookie_enc(id).and_then(|e| dpapi::unprotect(&e)) else {
+                    continue;
+                };
+                (row.user_id, Cookie::from_secret(cookie))
+            };
+            let presence = match self.api.presence(&cookie, user_id).await {
+                Ok(p) => p,
+                Err(e) => {
+                    tracing::info!(account = id, error = %e, "presence check failed");
+                    continue;
+                }
+            };
+            let mut inner = self.inner.lock().unwrap();
+            match presence {
+                Presence::InGame | Presence::Unknown => {
+                    inner.presence_misses.remove(&id);
+                }
+                Presence::Online | Presence::Offline => {
+                    let misses = inner.presence_misses.entry(id).or_insert(0);
+                    *misses += 1;
+                    if *misses >= 2 {
+                        inner.presence_misses.remove(&id);
+                        tracing::warn!(account = id, ?presence, "not in game; restarting client");
+                        self.os.kill(pid);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -374,6 +533,9 @@ mod tests {
         }
         fn roblox_pids(&self) -> HashSet<u32> {
             self.pids.lock().unwrap().clone()
+        }
+        fn kill(&self, pid: u32) -> bool {
+            self.pids.lock().unwrap().remove(&pid)
         }
     }
 
@@ -517,6 +679,102 @@ mod tests {
             l.db.lock().unwrap().account(ids[0]).unwrap().status,
             Status::Expired
         );
+    }
+
+    #[test]
+    fn backoff_doubles_and_caps() {
+        let b = Duration::from_secs(30);
+        assert_eq!(backoff(b, 1), Duration::from_secs(30));
+        assert_eq!(backoff(b, 3), Duration::from_secs(120));
+        assert_eq!(backoff(b, 9), Duration::from_secs(600));
+    }
+
+    async fn running_one(s: Settings) -> (Arc<Launcher>, Arc<FakeOs>, i64) {
+        let (l, _rec, os, ids) = setup(&[("a", 1)], s);
+        l.enqueue(&ids, LaunchTarget::Place { place_id: 9 });
+        wait_idle(&l).await;
+        l.poll();
+        assert_eq!(l.run_state(ids[0]), RunState::Running);
+        (l, os, ids[0])
+    }
+
+    #[tokio::test]
+    async fn crash_with_auto_rejoin_requeues() {
+        let (l, os, id) = running_one(Settings {
+            auto_rejoin: true,
+            ..fast()
+        })
+        .await;
+        os.pids.lock().unwrap().clear(); // client crashes
+        l.poll();
+        assert_eq!(l.run_state(id), RunState::Crashed);
+        for _ in 0..200 {
+            if os.opened.lock().unwrap().len() == 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(os.opened.lock().unwrap().len(), 2, "rejoined");
+        assert!(
+            os.opened.lock().unwrap()[1].contains("placeId%3D9"),
+            "same target"
+        );
+    }
+
+    #[tokio::test]
+    async fn crash_without_auto_rejoin_stays_crashed() {
+        let (l, os, id) = running_one(fast()).await;
+        os.pids.lock().unwrap().clear();
+        l.poll();
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert_eq!(os.opened.lock().unwrap().len(), 1);
+        assert_eq!(l.run_state(id), RunState::Crashed);
+    }
+
+    #[tokio::test]
+    async fn stop_cancels_pending_rejoin() {
+        let (l, os, _id) = running_one(Settings {
+            auto_rejoin: true,
+            ..fast()
+        })
+        .await;
+        os.pids.lock().unwrap().clear();
+        l.poll();
+        l.stop();
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert_eq!(os.opened.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn presence_out_of_game_twice_kills_client() {
+        let (l, os, id) = running_one(Settings {
+            auto_rejoin: true,
+            ..fast()
+        })
+        .await;
+        // Pretend the client has been up past the grace period.
+        l.inner
+            .lock()
+            .unwrap()
+            .running_since
+            .insert(id, Instant::now() - PRESENCE_GRACE);
+        let api = MockRoblox::default().valid("a", 1, "u");
+        api.set_presence(1, Presence::Online);
+        let l2 = Arc::new(Launcher {
+            inner: Mutex::new(std::mem::take(&mut *l.inner.lock().unwrap())),
+            stop: AtomicBool::new(false),
+            epoch: AtomicU64::new(0),
+            api: Arc::new(api),
+            db: l.db.clone(),
+            os: os.clone(),
+            sink: l.sink.clone(),
+            tick: l.tick,
+            rejoin_base: l.rejoin_base,
+        });
+        l2.check_presence().await;
+        assert_eq!(os.pids.lock().unwrap().len(), 1, "one miss is tolerated");
+        l2.check_presence().await;
+        assert!(os.pids.lock().unwrap().is_empty(), "second miss kills");
     }
 
     #[test]

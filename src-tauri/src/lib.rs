@@ -7,6 +7,7 @@ mod roblox;
 mod secret;
 mod state;
 mod store;
+mod tray;
 mod win;
 
 use std::time::Duration;
@@ -20,10 +21,7 @@ pub fn run() {
     tauri::Builder::default()
         // Must be the first plugin: a second launch focuses the existing window instead.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.set_focus();
-            }
+            tray::show_main(app);
         }))
         .plugin(tauri_plugin_opener::init())
         .setup(move |app| {
@@ -43,19 +41,39 @@ pub fn run() {
             }
 
             // Process watcher: maps new Roblox PIDs to accounts, detects exits. Idle when nothing is tracked.
-            let launcher = state.launcher.clone();
+            // Presence check for auto rejoin: is each running account still in a game?
+            let presence = state.launcher.clone();
             tauri::async_runtime::spawn(async move {
                 loop {
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    presence.check_presence().await;
+                }
+            });
+
+            let launcher = state.launcher.clone();
+            let db = state.db.clone();
+            tauri::async_runtime::spawn(async move {
+                let house = std::sync::Arc::new(std::sync::Mutex::new(
+                    commands::system::Housekeeping::default(),
+                ));
+                loop {
                     tokio::time::sleep(Duration::from_secs(2)).await;
-                    let l = launcher.clone();
-                    let _ = tauri::async_runtime::spawn_blocking(move || l.poll()).await;
+                    let (l, db, house) = (launcher.clone(), db.clone(), house.clone());
+                    let _ = tauri::async_runtime::spawn_blocking(move || {
+                        l.poll();
+                        let settings = db.lock().unwrap().get_settings().unwrap_or_default();
+                        house.lock().unwrap().tick(&settings, &l.running_pids());
+                    })
+                    .await;
                 }
             });
 
             app.manage(state);
+            tray::install(app)?;
             tracing::info!("hive started, data dir {}", dirs.root.display());
             Ok(())
         })
+        .on_window_event(tray::on_window_event)
         .invoke_handler(tauri::generate_handler![
             commands::accounts::list_accounts,
             commands::accounts::add_accounts,
@@ -66,9 +84,11 @@ pub fn run() {
             commands::settings::save_settings,
             commands::launch::launch_accounts,
             commands::launch::stop_queue,
+            commands::launch::find_server,
             commands::system::close_all_roblox,
             commands::system::set_multi_instance,
             commands::system::get_multi_instance,
+            commands::system::arrange_windows,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hive");

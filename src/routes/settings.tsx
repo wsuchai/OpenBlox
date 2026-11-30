@@ -91,52 +91,104 @@ function SettingsPage() {
             <p className="text-xs text-muted-foreground">Multi-instance is switched from the launch bar.</p>
           </Section>
 
-          <Section title="Quality of life" description="Coming in v2.">
+          <Section title="Rejoin" description="Keep clients in the game.">
             <SwitchRow
               id="rejoin"
               label="Auto rejoin"
-              hint="Requeue a client that crashes or leaves the game."
+              hint="Requeue a client that crashes, or whose account Roblox reports out of game twice (checked every minute). Backoff 30 s → 10 min, up to 5 tries."
               checked={draft.auto_rejoin}
               onChange={(v) => set({ auto_rejoin: v })}
-              disabled
             />
+          </Section>
+
+          <Section title="Windows" description="Grid layout for Roblox windows Hive started.">
             <SwitchRow
               id="arrange"
-              label="Arrange windows"
-              hint={`Grid ${draft.windows.grid}, cell ${draft.windows.cell}.`}
+              label="Arrange automatically"
+              hint="Re-arrange whenever a client starts or exits. The Arrange button in the launch bar does it once."
               checked={draft.windows.auto_arrange}
               onChange={(v) => set({ windows: { ...draft.windows, auto_arrange: v } })}
-              disabled
+            />
+            <TextRow
+              id="grid"
+              label="Grid (columns x rows)"
+              value={draft.windows.grid}
+              onChange={(v) => set({ windows: { ...draft.windows, grid: v } })}
+            />
+            <TextRow
+              id="cell"
+              label="Window size (w x h)"
+              value={draft.windows.cell}
+              onChange={(v) => set({ windows: { ...draft.windows, cell: v } })}
+            />
+          </Section>
+
+          <Section title="Resources" description="Lower CPU and RAM use of running clients.">
+            <TextRow
+              id="fps"
+              label="FPS cap"
+              hint="Writes DFIntTaskSchedulerTargetFps to ClientAppSettings.json. Roblox may ignore it; if so, use Max Frame Rate in the game's settings."
+              placeholder="off"
+              value={draft.fps_cap === null ? '' : String(draft.fps_cap)}
+              onChange={(v) => {
+                const n = Number.parseInt(v, 10)
+                set({ fps_cap: Number.isNaN(n) ? null : n })
+              }}
             />
             <SwitchRow
               id="ram"
               label="Trim RAM"
-              hint={`Every ${draft.ram_trim.interval_secs}s.`}
+              hint="Periodically empty the working set of each client."
               checked={draft.ram_trim.enabled}
               onChange={(v) => set({ ram_trim: { ...draft.ram_trim, enabled: v } })}
-              disabled
             />
-            <div className="flex items-center justify-between gap-4">
-              <Label htmlFor="fps" className="text-muted-foreground">
-                FPS cap
-              </Label>
-              <Input
-                id="fps"
-                className="w-28"
-                placeholder="off"
-                inputMode="numeric"
-                value={draft.fps_cap ?? ''}
-                onChange={(e) => {
-                  const n = Number.parseInt(e.target.value, 10)
-                  set({ fps_cap: Number.isNaN(n) ? null : n })
-                }}
-                disabled
-              />
-            </div>
+            <SliderRow
+              label="Trim every"
+              unit="s"
+              min={30}
+              max={600}
+              value={draft.ram_trim.interval_secs}
+              onChange={(v) => set({ ram_trim: { ...draft.ram_trim, interval_secs: v } })}
+            />
+          </Section>
+
+          <Section title="App" description="Hive itself.">
+            <SwitchRow
+              id="tray"
+              label="Close to tray"
+              hint="Closing the window keeps Hive running in the tray. Quit from the tray menu."
+              checked={draft.minimize_to_tray}
+              onChange={(v) => set({ minimize_to_tray: v })}
+            />
           </Section>
         </div>
       </div>
     </>
+  )
+}
+
+function TextRow(props: {
+  id: string
+  label: string
+  hint?: string
+  placeholder?: string
+  value: string
+  onChange: (v: string) => void
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div>
+        <Label htmlFor={props.id}>{props.label}</Label>
+        {props.hint && <p className="text-xs text-muted-foreground">{props.hint}</p>}
+      </div>
+      <Input
+        id={props.id}
+        className="w-32 shrink-0"
+        placeholder={props.placeholder}
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+      />
+    </div>
   )
 }
 

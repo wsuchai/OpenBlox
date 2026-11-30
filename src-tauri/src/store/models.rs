@@ -109,6 +109,8 @@ pub struct Settings {
     pub ram_trim: RamTrim,
     /// Kernel object names Roblox uses for its single-instance check; kept in config, not hard-coded.
     pub singleton_names: Vec<String>,
+    /// Closing the window hides Hive to the tray instead of quitting.
+    pub minimize_to_tray: bool,
 }
 
 impl Default for Settings {
@@ -124,6 +126,7 @@ impl Default for Settings {
             fps_cap: None,
             windows: WindowSettings::default(),
             ram_trim: RamTrim::default(),
+            minimize_to_tray: true,
             singleton_names: vec![
                 "ROBLOX_singletonMutex".into(),
                 "ROBLOX_singletonEvent".into(),
@@ -139,6 +142,15 @@ impl Settings {
         }
         if !(1..=40).contains(&self.max_concurrent) {
             return Err("max concurrent must be 1–40".into());
+        }
+        if crate::win::windows::parse_pair(&self.windows.grid).is_none() {
+            return Err("grid must look like 4x3".into());
+        }
+        if crate::win::windows::parse_pair(&self.windows.cell).is_none() {
+            return Err("cell size must look like 480x270".into());
+        }
+        if self.ram_trim.interval_secs < 30 {
+            return Err("RAM trim interval must be at least 30 seconds".into());
         }
         if let Some(fps) = self.fps_cap {
             if !(15..=360).contains(&fps) {

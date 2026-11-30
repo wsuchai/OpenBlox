@@ -1,8 +1,10 @@
 //! Everything that talks to Roblox. These are undocumented web APIs that can change:
 //! keep all of it here, behind `RobloxApi`, and log status codes clearly.
 
+pub mod fps;
 pub mod http;
 pub mod launch_uri;
+pub mod servers;
 
 use async_trait::async_trait;
 
@@ -43,10 +45,30 @@ impl std::fmt::Debug for Ticket {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Presence {
+    Offline,
+    Online,
+    InGame,
+    /// Studio, invisible, or not reported: never act on it.
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Server {
+    pub job_id: String,
+    pub playing: u32,
+    pub max_players: u32,
+    pub ping: Option<u32>,
+}
+
 #[async_trait]
 pub trait RobloxApi: Send + Sync {
     async fn authenticated(&self, cookie: &Cookie) -> Result<AuthOutcome, RobloxError>;
     async fn ticket(&self, cookie: &Cookie) -> Result<Ticket, RobloxError>;
+    async fn presence(&self, cookie: &Cookie, user_id: i64) -> Result<Presence, RobloxError>;
+    async fn public_servers(&self, place_id: u64) -> Result<Vec<Server>, RobloxError>;
 }
 
 pub fn is_roblox_host(host: &str) -> bool {
@@ -61,9 +83,15 @@ pub mod mock {
 
     /// Maps cookie value → outcome. Unknown cookies are a network error.
     #[derive(Default)]
-    pub struct MockRoblox(pub HashMap<String, AuthOutcome>);
+    pub struct MockRoblox(
+        pub HashMap<String, AuthOutcome>,
+        pub std::sync::Mutex<HashMap<i64, Presence>>,
+    );
 
     impl MockRoblox {
+        pub fn set_presence(&self, user_id: i64, p: Presence) {
+            self.1.lock().unwrap().insert(user_id, p);
+        }
         pub fn valid(mut self, cookie: &str, id: i64, name: &str) -> Self {
             self.0.insert(
                 cookie.into(),
@@ -97,6 +125,18 @@ pub mod mock {
                     status: 401,
                 }),
             }
+        }
+        async fn presence(&self, _cookie: &Cookie, user_id: i64) -> Result<Presence, RobloxError> {
+            Ok(self
+                .1
+                .lock()
+                .unwrap()
+                .get(&user_id)
+                .copied()
+                .unwrap_or(Presence::InGame))
+        }
+        async fn public_servers(&self, _place_id: u64) -> Result<Vec<Server>, RobloxError> {
+            Ok(vec![])
         }
     }
 }

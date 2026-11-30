@@ -51,6 +51,13 @@ impl Tracker {
         self.running.iter().find(|(_, &a)| a == id).map(|(&p, _)| p)
     }
 
+    /// (account, pid) for every client Hive started that is still running.
+    pub fn running(&self) -> Vec<(i64, u32)> {
+        let mut v: Vec<(i64, u32)> = self.running.iter().map(|(&p, &id)| (id, p)).collect();
+        v.sort_unstable();
+        v
+    }
+
     pub fn observe(&mut self, pids: &HashSet<u32>, now: Instant) -> Vec<Change> {
         let mut changes = Vec::new();
 

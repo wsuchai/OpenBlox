@@ -1,11 +1,12 @@
 use async_trait::async_trait;
 use reqwest::{header, Method, StatusCode, Url};
 
-use super::{is_roblox_host, AuthOutcome, RobloxApi, RobloxError, Ticket, User};
+use super::{is_roblox_host, AuthOutcome, Presence, RobloxApi, RobloxError, Server, Ticket, User};
 use crate::secret::Cookie;
 
 const AUTHENTICATED: &str = "https://users.roblox.com/v1/users/authenticated";
 const TICKET: &str = "https://auth.roblox.com/v1/authentication-ticket";
+const PRESENCE: &str = "https://presence.roblox.com/v1/presence/users";
 
 pub struct HttpRoblox(reqwest::Client);
 
@@ -53,6 +54,33 @@ impl HttpRoblox {
             req = req.header("x-csrf-token", t);
         }
         req.send().await.map_err(net)
+    }
+
+    /// POST JSON with the cookie. Roblox answers the first write with 403 + x-csrf-token; retry once with it.
+    async fn post_json(
+        &self,
+        url: &str,
+        body: &serde_json::Value,
+        cookie: &Cookie,
+    ) -> Result<reqwest::Response, RobloxError> {
+        let build = |csrf: Option<&str>| -> Result<reqwest::RequestBuilder, RobloxError> {
+            let mut r = self
+                .request(Method::POST, url, cookie)?
+                .header(header::REFERER, "https://www.roblox.com/")
+                .json(body);
+            if let Some(t) = csrf {
+                r = r.header("x-csrf-token", t);
+            }
+            Ok(r)
+        };
+        let first = build(None)?.send().await.map_err(net)?;
+        if first.status() != StatusCode::FORBIDDEN {
+            return Ok(first);
+        }
+        match header_str(&first, "x-csrf-token") {
+            Some(t) => build(Some(&t))?.send().await.map_err(net),
+            None => Ok(first),
+        }
     }
 }
 
@@ -118,6 +146,77 @@ impl RobloxApi for HttpRoblox {
                 status: second.status().as_u16(),
             })
     }
+
+    async fn presence(&self, cookie: &Cookie, user_id: i64) -> Result<Presence, RobloxError> {
+        let res = self
+            .post_json(
+                PRESENCE,
+                &serde_json::json!({ "userIds": [user_id] }),
+                cookie,
+            )
+            .await?;
+        let status = res.status();
+        if !status.is_success() {
+            tracing::info!(endpoint = "presence", status = status.as_u16());
+            return Err(RobloxError::Status {
+                endpoint: "presence",
+                status: status.as_u16(),
+            });
+        }
+        let body: serde_json::Value = res
+            .json()
+            .await
+            .map_err(|_| RobloxError::Parse("presence"))?;
+        Ok(parse_presence(&body))
+    }
+
+    /// Public, no cookie: a separate request that never carries credentials.
+    async fn public_servers(&self, place_id: u64) -> Result<Vec<Server>, RobloxError> {
+        let url = format!(
+            "https://games.roblox.com/v1/games/{place_id}/servers/Public?limit=100&excludeFullGames=true"
+        );
+        let res = self.0.get(&url).send().await.map_err(net)?;
+        let status = res.status();
+        tracing::info!(endpoint = "servers", status = status.as_u16());
+        if !status.is_success() {
+            return Err(RobloxError::Status {
+                endpoint: "servers",
+                status: status.as_u16(),
+            });
+        }
+        let body: serde_json::Value = res
+            .json()
+            .await
+            .map_err(|_| RobloxError::Parse("servers"))?;
+        Ok(parse_servers(&body))
+    }
+}
+
+fn parse_presence(body: &serde_json::Value) -> Presence {
+    match body["userPresences"][0]["userPresenceType"].as_i64() {
+        Some(0) => Presence::Offline,
+        Some(1) => Presence::Online,
+        Some(2) => Presence::InGame,
+        _ => Presence::Unknown, // studio, invisible, or missing
+    }
+}
+
+fn parse_servers(body: &serde_json::Value) -> Vec<Server> {
+    body["data"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| {
+                    Some(Server {
+                        job_id: s["id"].as_str()?.to_owned(),
+                        playing: s["playing"].as_u64().unwrap_or(0) as u32,
+                        max_players: s["maxPlayers"].as_u64()? as u32,
+                        ping: s["ping"].as_u64().map(|p| p as u32),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn parse_user(body: &serde_json::Value) -> Option<User> {
@@ -144,5 +243,31 @@ mod tests {
             })
         );
         assert_eq!(parse_user(&serde_json::json!({"id": 1})), None);
+    }
+
+    #[test]
+    fn parses_presence_and_servers() {
+        let p = serde_json::json!({"userPresences": [{"userPresenceType": 2}]});
+        assert_eq!(parse_presence(&p), Presence::InGame);
+        assert_eq!(
+            parse_presence(&serde_json::json!({"userPresences": [{"userPresenceType": 4}]})),
+            Presence::Unknown
+        );
+        let s = serde_json::json!({"data": [
+            {"id": "a", "playing": 3, "maxPlayers": 10, "ping": 80},
+            {"id": "b", "maxPlayers": 10},
+            {"playing": 1, "maxPlayers": 10}
+        ]});
+        let v = parse_servers(&s);
+        assert_eq!(v.len(), 2);
+        assert_eq!(
+            v[1],
+            Server {
+                job_id: "b".into(),
+                playing: 0,
+                max_players: 10,
+                ping: None
+            }
+        );
     }
 }

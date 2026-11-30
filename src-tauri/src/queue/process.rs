@@ -19,6 +19,14 @@ pub fn roblox_pids() -> HashSet<u32> {
         .collect()
 }
 
+/// Kills one Roblox client. Refuses PIDs that are not RobloxPlayerBeta.exe.
+pub fn kill_roblox(pid: u32) -> bool {
+    refreshed()
+        .process(sysinfo::Pid::from_u32(pid))
+        .filter(|p| p.name().eq_ignore_ascii_case(PLAYER))
+        .is_some_and(|p| p.kill())
+}
+
 /// Kills every RobloxPlayerBeta.exe. Returns how many were killed.
 pub fn kill_all_roblox() -> u32 {
     refreshed()
@@ -27,4 +35,19 @@ pub fn kill_all_roblox() -> u32 {
         .filter(|p| p.name().eq_ignore_ascii_case(PLAYER))
         .filter(|p| p.kill())
         .count() as u32
+}
+
+/// Executable paths of running Roblox clients (to find their version folders).
+pub fn roblox_exes() -> Vec<std::path::PathBuf> {
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::OnlyIfNotSet),
+    );
+    sys.processes()
+        .values()
+        .filter(|p| p.name().eq_ignore_ascii_case(PLAYER))
+        .filter_map(|p| p.exe().map(|e| e.to_path_buf()))
+        .collect()
 }
