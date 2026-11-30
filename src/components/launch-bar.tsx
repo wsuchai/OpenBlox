@@ -2,17 +2,17 @@ import { LayoutGrid, Play, Power, Radar, Square } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
+import { findGame, GameInput } from '@/components/game-input'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { accounts, useAccounts } from '@/lib/accounts-store'
-import { api, errorMessage } from '@/lib/api'
+import { api, errorMessage, SETTINGS_SAVED } from '@/lib/api'
 import { buildTarget, parsePlace } from '@/lib/target'
-import type { GamePreset } from '@/lib/types'
+import type { GamePreset, Settings } from '@/lib/types'
 
 export function LaunchBar() {
   const { selected, queue, accounts: list } = useAccounts()
@@ -25,20 +25,27 @@ export function LaunchBar() {
   useEffect(() => {
     api.getSettings().then(
       (s) => {
-        setPlace(s.private_server_link ?? (s.place_id ? String(s.place_id) : ''))
+        const saved = s.games.find((g) => g.place_id === s.place_id)
+        setPlace(s.private_server_link ?? saved?.name ?? (s.place_id ? String(s.place_id) : ''))
         setJobId(s.job_id ?? '')
         setGames(s.games)
       },
       () => {},
     )
     api.getMultiInstance().then(setMulti, () => {})
+    const onSaved = (e: Event) => setGames((e as CustomEvent<Settings>).detail.games)
+    window.addEventListener(SETTINGS_SAVED, onSaved)
+    return () => window.removeEventListener(SETTINGS_SAVED, onSaved)
   }, [])
+
+  // A saved game's name stands for its Place ID.
+  const placeInput = findGame(place, games)?.place_id.toString() ?? place
 
   const queueActive = queue !== null && queue.done < queue.total
   const running = list.filter((a) => a.runState === 'running' || a.runState === 'launching').length
 
   async function launch() {
-    const target = buildTarget(place, jobId)
+    const target = buildTarget(placeInput, jobId)
     if ('error' in target) {
       toast.error(target.error)
       return
@@ -50,7 +57,7 @@ export function LaunchBar() {
         ...s,
         place_id: target.placeId,
         job_id: target.kind === 'job' ? target.jobId : null,
-        private_server_link: target.kind === 'private' ? place.trim() : null,
+        private_server_link: target.kind === 'private' ? placeInput.trim() : null,
       })
       const n = await api.launchAccounts([...selected], target)
       if (n === 0) toast.info('Those accounts are already queued or running')
@@ -73,7 +80,7 @@ export function LaunchBar() {
   }
 
   async function findServer() {
-    const p = parsePlace(place)
+    const p = parsePlace(placeInput)
     if (!p) {
       toast.error('Enter a Place ID first')
       return
@@ -109,41 +116,20 @@ export function LaunchBar() {
     }
   }
 
-  function pickGame(name: string) {
-    const game = games.find((g) => g.name === name)
-    if (!game) return
-    setPlace(String(game.place_id))
-    setJobId('')
-  }
-
-  const pickedGame = games.find((g) => place.trim() === String(g.place_id))?.name ?? ''
-
   const pct = queue && queue.total > 0 ? Math.round((queue.done / queue.total) * 100) : 0
   const multiWarn = multi?.enabled && !multi.active
 
   return (
     <footer className="@container flex shrink-0 flex-col gap-2 border-t bg-background px-6 py-3">
       <div className="flex flex-wrap items-center gap-2">
-        {games.length > 0 && (
-          <Select value={pickedGame} onValueChange={pickGame}>
-            <SelectTrigger size="sm" className="w-40 shrink-0" aria-label="Game">
-              <SelectValue placeholder="Pick a game" />
-            </SelectTrigger>
-            <SelectContent>
-              {games.map((g) => (
-                <SelectItem key={g.name} value={g.name}>
-                  {g.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        <Input
-          aria-label="Place ID or game link"
-          className="h-8 min-w-36 flex-[3]"
-          placeholder="Place ID or game link"
+        <GameInput
+          className="min-w-44 flex-[3]"
           value={place}
-          onChange={(e) => setPlace(e.target.value)}
+          onChange={(v) => {
+            if (findGame(v, games)) setJobId('')
+            setPlace(v)
+          }}
+          games={games}
         />
         <Input
           aria-label="Job ID"

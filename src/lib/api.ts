@@ -13,6 +13,9 @@ import type {
   Settings,
 } from './types'
 
+/** Window event fired with the new Settings after every successful save. */
+export const SETTINGS_SAVED = 'openblox:settings-saved'
+
 /** Typed wrappers for every Tauri command. Errors arrive as the AppError message string. */
 export const api = {
   listAccounts: () => invoke<AccountDto[]>('list_accounts'),
@@ -24,7 +27,11 @@ export const api = {
   checkAccounts: (ids: number[]) => invoke<void>('check_accounts', { ids }),
 
   getSettings: () => invoke<Settings>('get_settings'),
-  saveSettings: (settings: Settings) => invoke<Settings>('save_settings', { settings }),
+  saveSettings: async (settings: Settings) => {
+    const saved = await invoke<Settings>('save_settings', { settings })
+    window.dispatchEvent(new CustomEvent<Settings>(SETTINGS_SAVED, { detail: saved }))
+    return saved
+  },
 
   /** Returns how many accounts were queued (already queued/running ones are skipped). */
   launchAccounts: (ids: number[], target: LaunchTarget | null) =>
