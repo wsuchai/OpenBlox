@@ -7,17 +7,25 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { accounts, useAccounts } from '@/lib/accounts-store'
 import { api, errorMessage, SETTINGS_SAVED } from '@/lib/api'
-import { buildTarget, parsePlace } from '@/lib/target'
-import type { GamePreset, Settings } from '@/lib/types'
+import { buildTarget, isShareLink, parsePlace } from '@/lib/target'
+import type { GamePreset, LaunchTarget, Settings } from '@/lib/types'
+
+type Mode = 'game' | 'vip' | 'follow'
+const FOLLOW_KEY = 'openblox:follow'
 
 export function LaunchBar() {
   const { selected, queue, accounts: list } = useAccounts()
   const [place, setPlace] = useState('')
   const [jobId, setJobId] = useState('')
+  const [mode, setMode] = useState<Mode>('game')
+  const [vip, setVip] = useState('')
+  const [follow, setFollow] = useState('')
+  const [busy, setBusy] = useState(false)
   const [games, setGames] = useState<GamePreset[]>([])
   const [multi, setMulti] = useState<{ enabled: boolean; active: boolean } | null>(null)
   const [finding, setFinding] = useState(false)
@@ -26,12 +34,17 @@ export function LaunchBar() {
     api.getSettings().then(
       (s) => {
         const saved = s.games.find((g) => g.place_id === s.place_id)
-        setPlace(s.private_server_link ?? saved?.name ?? (s.place_id ? String(s.place_id) : ''))
+        setPlace(saved?.name ?? (s.place_id ? String(s.place_id) : ''))
+        if (s.private_server_link) {
+          setVip(s.private_server_link)
+          setMode('vip')
+        }
         setJobId(s.job_id ?? '')
         setGames(s.games)
       },
       () => {},
     )
+    setFollow(localStorage.getItem(FOLLOW_KEY) ?? '')
     api.getMultiInstance().then(setMulti, () => {})
     const onSaved = (e: Event) => setGames((e as CustomEvent<Settings>).detail.games)
     window.addEventListener(SETTINGS_SAVED, onSaved)
@@ -44,26 +57,50 @@ export function LaunchBar() {
   const queueActive = queue !== null && queue.done < queue.total
   const running = list.filter((a) => a.runState === 'running' || a.runState === 'launching').length
 
-  async function launch() {
-    const target = buildTarget(placeInput, jobId)
-    if ('error' in target) {
-      toast.error(target.error)
-      return
+  /** What to launch in the current mode, resolving share links and usernames on the way. */
+  async function target(): Promise<LaunchTarget> {
+    if (mode === 'follow') {
+      const user = await api.lookupUser(follow)
+      localStorage.setItem(FOLLOW_KEY, follow.trim())
+      toast.info(`Following ${user.displayName} (@${user.name})`)
+      return { kind: 'follow', userId: user.id }
     }
+    if (mode === 'vip') {
+      const link = vip.trim()
+      if (!link) throw new Error('Paste a VIP server link')
+      if (isShareLink(link)) {
+        const r = await api.resolveShareLink([...selected][0], link)
+        return { kind: 'private', placeId: r.placeId, linkCode: r.linkCode }
+      }
+      const p = parsePlace(link)
+      if (!p?.linkCode) throw new Error('Not a VIP server link: use roblox.com/share?code=… or a link with privateServerLinkCode=')
+      return { kind: 'private', placeId: p.placeId, linkCode: p.linkCode }
+    }
+    const t = buildTarget(placeInput, jobId)
+    if ('error' in t) throw new Error(t.error)
+    return t
+  }
+
+  async function launch() {
+    setBusy(true)
     try {
-      // Remember the target for next time.
-      const s = await api.getSettings()
-      await api.saveSettings({
-        ...s,
-        place_id: target.placeId,
-        job_id: target.kind === 'job' ? target.jobId : null,
-        private_server_link: target.kind === 'private' ? placeInput.trim() : null,
-      })
-      const n = await api.launchAccounts([...selected], target)
+      const t = await target()
+      if (t.kind !== 'follow') {
+        // Remember the target for next time.
+        const s = await api.getSettings()
+        await api.saveSettings({
+          ...s,
+          place_id: t.placeId,
+          job_id: t.kind === 'job' ? t.jobId : null,
+          private_server_link: t.kind !== 'private' ? null : mode === 'vip' ? vip.trim() : placeInput.trim(),
+        })
+      }
+      const n = await api.launchAccounts([...selected], t)
       if (n === 0) toast.info('Those accounts are already queued or running')
     } catch (e) {
       toast.error(errorMessage(e))
     } finally {
+      setBusy(false)
       // Launch retries the multi-instance lock; reflect whether it is held now.
       api.getMultiInstance().then(setMulti, () => {})
     }
@@ -122,30 +159,64 @@ export function LaunchBar() {
   return (
     <footer className="@container flex shrink-0 flex-col gap-2 border-t bg-background px-6 py-3">
       <div className="flex flex-wrap items-center gap-2">
-        <GameInput
-          className="min-w-44 flex-[3]"
-          value={place}
-          onChange={(v) => {
-            if (findGame(v, games)) setJobId('')
-            setPlace(v)
-          }}
-          games={games}
-        />
-        <Input
-          aria-label="Job ID"
-          className="h-8 min-w-28 flex-[2]"
-          placeholder="Job ID"
-          value={jobId}
-          onChange={(e) => setJobId(e.target.value)}
-        />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button size="sm" variant="outline" onClick={findServer} disabled={finding} aria-label="Find server">
-              <Radar className={finding ? 'animate-pulse' : undefined} />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Smart server: low ping, few players, room for every selected account</TooltipContent>
-        </Tooltip>
+        <Select value={mode} onValueChange={(v) => setMode(v as Mode)}>
+          <SelectTrigger size="sm" className="w-24" aria-label="Join mode">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="game">Game</SelectItem>
+            <SelectItem value="vip">VIP</SelectItem>
+            <SelectItem value="follow">Follow</SelectItem>
+          </SelectContent>
+        </Select>
+        {mode === 'game' && (
+          <>
+            <GameInput
+              className="min-w-44 flex-[3]"
+              value={place}
+              onChange={(v) => {
+                if (findGame(v, games)) setJobId('')
+                setPlace(v)
+              }}
+              games={games}
+            />
+            <Input
+              aria-label="Job ID"
+              className="h-8 min-w-28 flex-[2]"
+              placeholder="Job ID"
+              value={jobId}
+              onChange={(e) => setJobId(e.target.value)}
+            />
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button size="sm" variant="outline" onClick={findServer} disabled={finding} aria-label="Find server">
+                  <Radar className={finding ? 'animate-pulse' : undefined} />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Smart server: low ping, few players, room for every selected account</TooltipContent>
+            </Tooltip>
+          </>
+        )}
+        {mode === 'vip' && (
+          <Input
+            aria-label="VIP server link"
+            className="h-8 min-w-44 flex-[5]"
+            placeholder="Paste a VIP server link"
+            value={vip}
+            spellCheck={false}
+            onChange={(e) => setVip(e.target.value)}
+          />
+        )}
+        {mode === 'follow' && (
+          <Input
+            aria-label="User to follow"
+            className="h-8 min-w-44 flex-[5]"
+            placeholder="Friend’s username, user ID or profile link"
+            value={follow}
+            spellCheck={false}
+            onChange={(e) => setFollow(e.target.value)}
+          />
+        )}
         <Tooltip>
           <TooltipTrigger asChild>
             <div className="ml-1 flex items-center gap-2">
@@ -188,7 +259,7 @@ export function LaunchBar() {
             <Square />
             <span className="hidden @2xl:inline">Stop</span>
           </Button>
-          <Button size="sm" onClick={launch} disabled={selected.size === 0}>
+          <Button size="sm" onClick={launch} disabled={selected.size === 0 || busy}>
             <Play />
             Launch{selected.size ? ` ${selected.size}` : ''}
           </Button>

@@ -18,3 +18,8 @@ export function buildTarget(place: string, jobId: string): LaunchTarget | { erro
   if (p.linkCode) return { kind: 'private', placeId: p.placeId, linkCode: p.linkCode }
   return { kind: 'place', placeId: p.placeId }
 }
+
+/** Roblox's newer VIP link, `roblox.com/share?code=…&type=Server`; resolved by the backend. */
+export function isShareLink(input: string): boolean {
+  return /roblox\.com\/share/i.test(input)
+}

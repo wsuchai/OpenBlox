@@ -103,6 +103,8 @@ pub fn run() {
             commands::launch::launch_accounts,
             commands::launch::stop_queue,
             commands::launch::find_server,
+            commands::launch::resolve_share_link,
+            commands::launch::lookup_user,
             commands::system::close_all_roblox,
             commands::system::set_multi_instance,
             commands::system::get_multi_instance,

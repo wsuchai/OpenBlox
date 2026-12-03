@@ -8,6 +8,7 @@ import type {
   AppErrorEvent,
   LaunchTarget,
   QueueProgressEvent,
+  RobloxUser,
   RunStateEvent,
   Server,
   Settings,
@@ -42,6 +43,10 @@ export const api = {
     invoke<{ ok: boolean; roblox_running: boolean }>('set_multi_instance', { enabled }),
   getMultiInstance: () => invoke<{ enabled: boolean; active: boolean }>('get_multi_instance'),
   findServer: (placeId: number, slots: number) => invoke<Server>('find_server', { placeId, slots }),
+  /** Resolves a roblox.com/share VIP link, as `accountId`. */
+  resolveShareLink: (accountId: number, link: string) =>
+    invoke<{ placeId: number; linkCode: string }>('resolve_share_link', { accountId, link }),
+  lookupUser: (query: string) => invoke<RobloxUser>('lookup_user', { query }),
   arrangeWindows: () => invoke<{ arranged: number; running: number }>('arrange_windows'),
 }
 

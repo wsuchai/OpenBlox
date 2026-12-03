@@ -35,6 +35,8 @@ pub enum RobloxError {
     Network(String),
     #[error("bad response from {0}")]
     Parse(&'static str),
+    #[error("{0}")]
+    Rejected(String),
 }
 
 /// A one-time game ticket. Debug never prints it.
@@ -70,6 +72,21 @@ pub trait RobloxApi: Send + Sync {
     async fn ticket(&self, cookie: &Cookie) -> Result<Ticket, RobloxError>;
     async fn presence(&self, cookie: &Cookie, user_id: i64) -> Result<Presence, RobloxError>;
     async fn public_servers(&self, place_id: u64) -> Result<Vec<Server>, RobloxError>;
+    /// Opens the VIP link as this account (which also redeems it) and reads the server's access code.
+    async fn private_access_code(
+        &self,
+        cookie: &Cookie,
+        place_id: u64,
+        link_code: &str,
+    ) -> Result<Option<String>, RobloxError>;
+    /// A `roblox.com/share?code=…&type=Server` code → (place ID, privateServerLinkCode).
+    async fn resolve_share_link(
+        &self,
+        cookie: &Cookie,
+        code: &str,
+    ) -> Result<(u64, String), RobloxError>;
+    /// Public lookup, no cookie. `None` when no such user.
+    async fn user(&self, query: &launch_uri::UserQuery) -> Result<Option<User>, RobloxError>;
 }
 
 pub fn is_roblox_host(host: &str) -> bool {
@@ -138,6 +155,24 @@ pub mod mock {
         }
         async fn public_servers(&self, _place_id: u64) -> Result<Vec<Server>, RobloxError> {
             Ok(vec![])
+        }
+        async fn private_access_code(
+            &self,
+            _cookie: &Cookie,
+            _place_id: u64,
+            _link_code: &str,
+        ) -> Result<Option<String>, RobloxError> {
+            Ok(None)
+        }
+        async fn resolve_share_link(
+            &self,
+            _cookie: &Cookie,
+            _code: &str,
+        ) -> Result<(u64, String), RobloxError> {
+            Ok((1, "link".into()))
+        }
+        async fn user(&self, _query: &launch_uri::UserQuery) -> Result<Option<User>, RobloxError> {
+            Ok(None)
         }
     }
 }

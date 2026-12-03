@@ -19,6 +19,9 @@ export type LaunchTarget =
   | { kind: 'place'; placeId: number }
   | { kind: 'job'; placeId: number; jobId: string }
   | { kind: 'private'; placeId: number; linkCode: string }
+  | { kind: 'follow'; userId: number }
+
+export type RobloxUser = { id: number; name: string; displayName: string }
 
 export type GamePreset = { name: string; place_id: number }
 

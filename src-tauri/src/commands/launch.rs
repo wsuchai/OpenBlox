@@ -2,8 +2,10 @@ use tauri::State;
 
 use crate::error::{AppError, AppResult};
 use crate::queue::launcher::resolve_target;
-use crate::roblox::launch_uri::LaunchTarget;
+use crate::roblox::launch_uri::{self, LaunchTarget};
+use crate::secret::Cookie;
 use crate::state::AppState;
+use crate::win::dpapi;
 
 #[tauri::command]
 pub fn launch_accounts(
@@ -62,4 +64,59 @@ pub async fn find_server(
                 "no public server with {slots} free slots (checked {seen})"
             ))
         })
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VipServer {
+    pub place_id: u64,
+    pub link_code: String,
+}
+
+/// A `roblox.com/share?code=…` VIP link → its place and link code, resolved as `account_id`.
+#[tauri::command]
+pub async fn resolve_share_link(
+    state: State<'_, AppState>,
+    account_id: i64,
+    link: String,
+) -> AppResult<VipServer> {
+    let code = launch_uri::parse_share_code(&link)
+        .ok_or_else(|| AppError::Invalid("not a roblox.com/share link".into()))?;
+    let enc = state.db.lock().unwrap().cookie_enc(account_id)?;
+    let cookie = Cookie::from_secret(dpapi::unprotect(&enc)?);
+    let (place_id, link_code) = state
+        .roblox
+        .resolve_share_link(&cookie, &code)
+        .await
+        .map_err(|e| AppError::Http(e.to_string()))?;
+    Ok(VipServer {
+        place_id,
+        link_code,
+    })
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserDto {
+    pub id: i64,
+    pub name: String,
+    pub display_name: String,
+}
+
+/// Finds a Roblox user by ID, profile link or username, to follow into their game.
+#[tauri::command]
+pub async fn lookup_user(state: State<'_, AppState>, query: String) -> AppResult<UserDto> {
+    let q = launch_uri::parse_user_input(&query)
+        .ok_or_else(|| AppError::Invalid("enter a username, user ID or profile link".into()))?;
+    let user = state
+        .roblox
+        .user(&q)
+        .await
+        .map_err(|e| AppError::Http(e.to_string()))?
+        .ok_or_else(|| AppError::Invalid(format!("no Roblox user {}", query.trim())))?;
+    Ok(UserDto {
+        id: user.id,
+        name: user.name,
+        display_name: user.display_name,
+    })
 }

@@ -1,12 +1,15 @@
 use async_trait::async_trait;
 use reqwest::{header, Method, StatusCode, Url};
 
+use super::launch_uri::{self, UserQuery};
 use super::{is_roblox_host, AuthOutcome, Presence, RobloxApi, RobloxError, Server, Ticket, User};
 use crate::secret::Cookie;
 
 const AUTHENTICATED: &str = "https://users.roblox.com/v1/users/authenticated";
 const TICKET: &str = "https://auth.roblox.com/v1/authentication-ticket";
 const PRESENCE: &str = "https://presence.roblox.com/v1/presence/users";
+const RESOLVE_SHARE: &str = "https://apis.roblox.com/sharelinks/v1/resolve-link";
+const USERNAMES: &str = "https://users.roblox.com/v1/usernames/users";
 
 pub struct HttpRoblox(reqwest::Client);
 
@@ -190,6 +193,133 @@ impl RobloxApi for HttpRoblox {
             .map_err(|_| RobloxError::Parse("servers"))?;
         Ok(parse_servers(&body))
     }
+    async fn private_access_code(
+        &self,
+        cookie: &Cookie,
+        place_id: u64,
+        link_code: &str,
+    ) -> Result<Option<String>, RobloxError> {
+        let mut url = format!(
+            "https://www.roblox.com/games/{place_id}?privateServerLinkCode={}",
+            urlencoding::encode(link_code)
+        );
+        // The game page redirects to its slug URL; follow a few hops, each through the host check.
+        for _ in 0..3 {
+            let res = self
+                .request(Method::GET, &url, cookie)?
+                .send()
+                .await
+                .map_err(net)?;
+            let status = res.status();
+            tracing::info!(endpoint = "games page", status = status.as_u16());
+            if status.is_redirection() {
+                let next = header_str(&res, "location")
+                    .and_then(|l| Url::parse(&url).ok()?.join(&l).ok())
+                    .ok_or(RobloxError::Parse("games page"))?;
+                url = next.to_string();
+                continue;
+            }
+            if !status.is_success() {
+                return Err(RobloxError::Status {
+                    endpoint: "games page",
+                    status: status.as_u16(),
+                });
+            }
+            let html = res.text().await.map_err(net)?;
+            return Ok(launch_uri::find_access_code(&html));
+        }
+        Err(RobloxError::Parse("games page"))
+    }
+
+    async fn resolve_share_link(
+        &self,
+        cookie: &Cookie,
+        code: &str,
+    ) -> Result<(u64, String), RobloxError> {
+        let res = self
+            .post_json(
+                RESOLVE_SHARE,
+                &serde_json::json!({ "linkId": code, "linkType": "Server" }),
+                cookie,
+            )
+            .await?;
+        let status = res.status();
+        tracing::info!(
+            endpoint = "sharelinks/resolve-link",
+            status = status.as_u16()
+        );
+        if !status.is_success() {
+            return Err(RobloxError::Status {
+                endpoint: "sharelinks/resolve-link",
+                status: status.as_u16(),
+            });
+        }
+        let body: serde_json::Value = res
+            .json()
+            .await
+            .map_err(|_| RobloxError::Parse("sharelinks/resolve-link"))?;
+        parse_share_invite(&body)
+    }
+
+    async fn user(&self, query: &UserQuery) -> Result<Option<User>, RobloxError> {
+        let (endpoint, res) = match query {
+            UserQuery::Id(id) => (
+                "users/{id}",
+                self.0
+                    .get(format!("https://users.roblox.com/v1/users/{id}"))
+                    .send()
+                    .await
+                    .map_err(net)?,
+            ),
+            UserQuery::Name(name) => (
+                "usernames/users",
+                self.0
+                    .post(USERNAMES)
+                    .json(&serde_json::json!({ "usernames": [name], "excludeBannedUsers": true }))
+                    .send()
+                    .await
+                    .map_err(net)?,
+            ),
+        };
+        let status = res.status();
+        tracing::info!(endpoint, status = status.as_u16());
+        if status == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            return Err(RobloxError::Status {
+                endpoint,
+                status: status.as_u16(),
+            });
+        }
+        let body: serde_json::Value = res.json().await.map_err(|_| RobloxError::Parse(endpoint))?;
+        Ok(match query {
+            UserQuery::Id(_) => parse_user(&body),
+            UserQuery::Name(_) => parse_user(&body["data"][0]),
+        })
+    }
+}
+
+fn parse_share_invite(body: &serde_json::Value) -> Result<(u64, String), RobloxError> {
+    let invite = &body["privateServerInviteData"];
+    match invite["status"].as_str() {
+        Some("Valid") => {}
+        Some("Expired") => return Err(RobloxError::Rejected("this VIP link has expired".into())),
+        Some(other) => {
+            return Err(RobloxError::Rejected(format!(
+                "Roblox says this VIP link is {other}"
+            )))
+        }
+        None => return Err(RobloxError::Rejected("not a VIP server link".into())),
+    }
+    let place_id = invite["placeId"]
+        .as_u64()
+        .ok_or(RobloxError::Parse("sharelinks/resolve-link"))?;
+    let link_code = invite["linkCode"]
+        .as_str()
+        .filter(|c| !c.is_empty())
+        .ok_or(RobloxError::Parse("sharelinks/resolve-link"))?;
+    Ok((place_id, link_code.to_owned()))
 }
 
 fn parse_presence(body: &serde_json::Value) -> Presence {
@@ -243,6 +373,18 @@ mod tests {
             })
         );
         assert_eq!(parse_user(&serde_json::json!({"id": 1})), None);
+    }
+
+    #[test]
+    fn parses_share_invites() {
+        let ok = serde_json::json!({"privateServerInviteData": {"status": "Valid", "placeId": 42, "linkCode": "987"}});
+        assert_eq!(parse_share_invite(&ok).unwrap(), (42, "987".into()));
+        let expired = serde_json::json!({"privateServerInviteData": {"status": "Expired"}});
+        assert!(parse_share_invite(&expired)
+            .unwrap_err()
+            .to_string()
+            .contains("expired"));
+        assert!(parse_share_invite(&serde_json::json!({"experienceInviteData": {}})).is_err());
     }
 
     #[test]

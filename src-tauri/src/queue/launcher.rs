@@ -312,11 +312,34 @@ impl Launcher {
             }
             Err(e) => return fail(format!("could not get a game ticket: {e}")),
         };
+        let mut target = target.clone();
+        match &mut target {
+            LaunchTarget::Private {
+                place_id,
+                link_code,
+                access_code,
+            } => match self
+                .api
+                .private_access_code(&cookie, *place_id, link_code)
+                .await
+            {
+                Ok(code) => *access_code = code,
+                // The link code alone may still be enough: launch anyway.
+                Err(e) => tracing::warn!(account = id, error = %e, "VIP access code lookup failed"),
+            },
+            LaunchTarget::Follow { user_id } => {
+                // Only Offline is trusted: privacy settings can hide a friend who is in game.
+                if let Ok(Presence::Offline) = self.api.presence(&cookie, *user_id).await {
+                    return fail("that user is offline, so there is no game to follow".into());
+                }
+            }
+            LaunchTarget::Place { .. } | LaunchTarget::Job { .. } => {}
+        }
         drop(cookie);
 
         let uri = launch_uri::build(
             &ticket,
-            target,
+            &target,
             launch_uri::browser_tracker_id(),
             chrono::Utc::now().timestamp_millis(),
         );
@@ -550,6 +573,7 @@ pub fn resolve_target(target: Option<LaunchTarget>, s: &Settings) -> Result<Laun
             Some((_, Some(code))) => LaunchTarget::Private {
                 place_id: s.place_id,
                 link_code: code,
+                access_code: None,
             },
             _ => LaunchTarget::Place {
                 place_id: s.place_id,
