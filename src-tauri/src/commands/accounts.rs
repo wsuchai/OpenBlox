@@ -15,7 +15,7 @@ fn to_dto(r: AccountRow, run: RunState) -> AccountDto {
         username: r.username,
         display_name: r.display_name,
         alias: r.alias,
-        group: r.group,
+        groups: r.groups,
         status: r.status,
         run_state: run,
         last_checked: r.last_checked,
@@ -24,6 +24,18 @@ fn to_dto(r: AccountRow, run: RunState) -> AccountDto {
 
 fn clean(s: Option<String>) -> Option<String> {
     s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+}
+
+/// Trimmed, non-empty, and one entry per name ignoring case (the first spelling wins).
+fn clean_groups(groups: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for g in groups {
+        let g = g.trim();
+        if !g.is_empty() && !out.iter().any(|o| o.eq_ignore_ascii_case(g)) {
+            out.push(g.to_owned());
+        }
+    }
+    out
 }
 
 #[tauri::command]
@@ -43,10 +55,10 @@ pub fn list_accounts(state: State<'_, AppState>) -> AppResult<Vec<AccountDto>> {
 pub async fn add_accounts(
     state: State<'_, AppState>,
     cookies: Vec<String>,
-    group: Option<String>,
+    groups: Vec<String>,
 ) -> AppResult<AddResult> {
-    let group = clean(group);
-    let result = accounts::add(state.roblox.as_ref(), &state.db, &cookies, group.as_deref()).await;
+    let groups = clean_groups(groups);
+    let result = accounts::add(state.roblox.as_ref(), &state.db, &cookies, &groups).await;
     tracing::info!(
         added = result.added,
         updated = result.updated,
@@ -61,10 +73,10 @@ pub fn update_account(
     state: State<'_, AppState>,
     id: i64,
     alias: Option<String>,
-    group: Option<String>,
+    groups: Vec<String>,
 ) -> AppResult<AccountDto> {
     let db = state.db.lock().unwrap();
-    db.update_account(id, clean(alias).as_deref(), clean(group).as_deref())?;
+    db.update_account(id, clean(alias).as_deref(), &clean_groups(groups))?;
     Ok(to_dto(db.account(id)?, state.launcher.run_state(id)))
 }
 
@@ -88,4 +100,17 @@ pub fn check_accounts(app: AppHandle, state: State<'_, AppState>, ids: Vec<i64>)
     });
     tauri::async_runtime::spawn(accounts::check_many(api, db, ids, emit));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean_groups;
+
+    #[test]
+    fn groups_are_trimmed_and_deduplicated() {
+        let input = ["farm", " Farm ", "", "  ", "main"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(clean_groups(input), vec!["farm", "main"]);
+    }
 }

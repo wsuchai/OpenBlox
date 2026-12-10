@@ -14,6 +14,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useMemo, useRef, useState } from 'react'
 
 import { RunBadge, StatusBadge } from '@/components/status-badge'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -71,7 +72,13 @@ export function AccountTable({
 }) {
   const [sorting, setSorting] = useState<SortingState>([])
 
-  const rows = useMemo(() => (group === null ? data : data.filter((a) => (a.group ?? '') === group)), [data, group])
+  const rows = useMemo(
+    () =>
+      group === null
+        ? data
+        : data.filter((a) => (group === '' ? a.groups.length === 0 : a.groups.includes(group))),
+    [data, group],
+  )
 
   const columns = useMemo<ColumnDef<AccountDto>[]>(
     () => [
@@ -115,9 +122,20 @@ export function AccountTable({
       },
       {
         id: 'group',
-        header: 'Group',
-        accessorFn: (a) => a.group ?? '',
-        cell: ({ getValue }) => getValue<string>() || <span className="text-muted-foreground">—</span>,
+        header: 'Groups',
+        accessorFn: (a) => a.groups.join(', '),
+        cell: ({ row: { original: a } }) =>
+          a.groups.length ? (
+            <div className="flex flex-wrap gap-1">
+              {a.groups.map((g) => (
+                <Badge key={g} variant="secondary">
+                  {g}
+                </Badge>
+              ))}
+            </div>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
       },
       {
         id: 'status',

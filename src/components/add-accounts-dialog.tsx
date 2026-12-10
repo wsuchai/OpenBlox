@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
+import { GroupsInput } from '@/components/groups-input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { accounts } from '@/lib/accounts-store'
@@ -27,7 +27,7 @@ export function AddAccountsDialog({
   groups: string[]
 }) {
   const [text, setText] = useState('')
-  const [group, setGroup] = useState('')
+  const [picked, setPicked] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<AddResult | null>(null)
 
@@ -45,7 +45,7 @@ export function AddAccountsDialog({
   async function submit() {
     setBusy(true)
     try {
-      const r = await api.addAccounts([text], group.trim() || null)
+      const r = await api.addAccounts([text], picked)
       setResult(r)
       // Never keep pasted cookies around longer than needed.
       setText('')
@@ -95,21 +95,10 @@ export function AddAccountsDialog({
               onChange={(e) => setText(e.target.value)}
             />
             <div className="flex items-center gap-3">
-              <Label htmlFor="add-group" className="shrink-0">
-                Group
+              <Label htmlFor="add-groups" className="shrink-0">
+                Groups
               </Label>
-              <Input
-                id="add-group"
-                list="add-group-options"
-                placeholder="optional"
-                value={group}
-                onChange={(e) => setGroup(e.target.value)}
-              />
-              <datalist id="add-group-options">
-                {groups.map((g) => (
-                  <option key={g} value={g} />
-                ))}
-              </datalist>
+              <GroupsInput id="add-groups" value={picked} onChange={setPicked} suggestions={groups} />
             </div>
           </div>
         )}

@@ -20,10 +20,10 @@ export const SETTINGS_SAVED = 'openblox:settings-saved'
 /** Typed wrappers for every Tauri command. Errors arrive as the AppError message string. */
 export const api = {
   listAccounts: () => invoke<AccountDto[]>('list_accounts'),
-  addAccounts: (cookies: string[], group?: string | null) =>
-    invoke<AddResult>('add_accounts', { cookies, group: group ?? null }),
-  updateAccount: (id: number, alias: string | null, group: string | null) =>
-    invoke<AccountDto>('update_account', { id, alias, group }),
+  addAccounts: (cookies: string[], groups: string[] = []) =>
+    invoke<AddResult>('add_accounts', { cookies, groups }),
+  updateAccount: (id: number, alias: string | null, groups: string[]) =>
+    invoke<AccountDto>('update_account', { id, alias, groups }),
   removeAccounts: (ids: number[]) => invoke<void>('remove_accounts', { ids }),
   checkAccounts: (ids: number[]) => invoke<void>('check_accounts', { ids }),
 

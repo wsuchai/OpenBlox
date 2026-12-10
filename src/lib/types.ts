@@ -9,7 +9,7 @@ export type AccountDto = {
   username: string
   displayName: string
   alias: string | null
-  group: string | null
+  groups: string[]
   status: Status
   runState: RunState
   lastChecked: number | null

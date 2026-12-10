@@ -649,7 +649,7 @@ mod tests {
                 name: format!("u{uid}"),
                 display_name: "u".into(),
             };
-            db.upsert_account(&user, &dpapi::protect(c).unwrap(), None, 0)
+            db.upsert_account(&user, &dpapi::protect(c).unwrap(), &[], 0)
                 .unwrap();
         }
         db.save_settings(&settings).unwrap();

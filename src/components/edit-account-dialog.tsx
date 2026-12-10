@@ -3,25 +3,34 @@ import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { GroupsInput } from '@/components/groups-input'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { accounts } from '@/lib/accounts-store'
 import { api, errorMessage } from '@/lib/api'
 import type { AccountDto } from '@/lib/types'
 
-export function EditAccountDialog({ account, onClose }: { account: AccountDto | null; onClose: () => void }) {
+export function EditAccountDialog({
+  account,
+  groups: allGroups,
+  onClose,
+}: {
+  account: AccountDto | null
+  groups: string[]
+  onClose: () => void
+}) {
   const [alias, setAlias] = useState('')
-  const [group, setGroup] = useState('')
+  const [groups, setGroups] = useState<string[]>([])
 
   useEffect(() => {
     setAlias(account?.alias ?? '')
-    setGroup(account?.group ?? '')
+    setGroups(account?.groups ?? [])
   }, [account])
 
   async function save() {
     if (!account) return
     try {
-      await api.updateAccount(account.id, alias.trim() || null, group.trim() || null)
+      await api.updateAccount(account.id, alias.trim() || null, groups)
       await accounts.refresh()
       onClose()
     } catch (e) {
@@ -47,8 +56,8 @@ export function EditAccountDialog({ account, onClose }: { account: AccountDto | 
             <Input id="edit-alias" value={alias} onChange={(e) => setAlias(e.target.value)} placeholder="optional" />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="edit-group">Group</Label>
-            <Input id="edit-group" value={group} onChange={(e) => setGroup(e.target.value)} placeholder="optional" />
+            <Label htmlFor="edit-groups">Groups</Label>
+            <GroupsInput id="edit-groups" value={groups} onChange={setGroups} suggestions={allGroups} />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>

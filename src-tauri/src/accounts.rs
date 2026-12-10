@@ -42,7 +42,7 @@ pub async fn add(
     api: &dyn RobloxApi,
     db: &Mutex<Db>,
     text: &[String],
-    group: Option<&str>,
+    groups: &[String],
 ) -> AddResult {
     let mut result = AddResult::default();
     let lines = text.iter().flat_map(|chunk| chunk.lines()).enumerate();
@@ -51,7 +51,7 @@ pub async fn add(
             continue;
         };
         let line = i + 1;
-        match add_one(api, db, &cookie, group).await {
+        match add_one(api, db, &cookie, groups).await {
             Ok(Upsert::Added) => result.added += 1,
             Ok(Upsert::Updated) => result.updated += 1,
             Err(reason) => result.failed.push(Failed { line, reason }),
@@ -64,7 +64,7 @@ async fn add_one(
     api: &dyn RobloxApi,
     db: &Mutex<Db>,
     cookie: &Cookie,
-    group: Option<&str>,
+    groups: &[String],
 ) -> Result<Upsert, String> {
     let user = match api.authenticated(cookie).await {
         Ok(AuthOutcome::Valid(u)) => u,
@@ -74,7 +74,7 @@ async fn add_one(
     let enc = dpapi::protect(cookie.expose()).map_err(|e| e.to_string())?;
     db.lock()
         .unwrap()
-        .upsert_account(&user, &enc, group, now())
+        .upsert_account(&user, &enc, groups, now())
         .map_err(|e| e.to_string())
 }
 
@@ -156,7 +156,7 @@ mod tests {
             &api,
             &db,
             &lines("c1\n\n.ROBLOSECURITY=c2\ndead\n# note\nunknown"),
-            Some("farm"),
+            &["farm".to_string()],
         )
         .await;
         assert_eq!(r.added, 2);
@@ -168,15 +168,15 @@ mod tests {
 
         // Same user again → update, not a duplicate row.
         let api = api.valid("c1-new", 1, "one");
-        let r = add(&api, &db, &lines("c1-new"), None).await;
+        let r = add(&api, &db, &lines("c1-new"), &[]).await;
         assert_eq!((r.added, r.updated), (0, 1));
 
         let rows = db.lock().unwrap().list_accounts().unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!(
-            rows[0].group.as_deref(),
-            Some("farm"),
-            "update keeps the group when none is given"
+            rows[0].groups,
+            vec!["farm".to_string()],
+            "update keeps the groups when none are given"
         );
         assert_eq!(rows[0].status, Status::Valid);
     }
@@ -185,7 +185,7 @@ mod tests {
     async fn stored_cookie_is_encrypted_and_round_trips() {
         let api = MockRoblox::default().valid("secret-cookie", 7, "seven");
         let db = Mutex::new(Db::memory());
-        add(&api, &db, &lines("secret-cookie"), None).await;
+        add(&api, &db, &lines("secret-cookie"), &[]).await;
         let id = db.lock().unwrap().list_accounts().unwrap()[0].id;
         let enc = db.lock().unwrap().cookie_enc(id).unwrap();
         assert!(!enc.windows(6).any(|w| w == b"secret"));
@@ -197,7 +197,7 @@ mod tests {
     async fn check_maps_expired_and_errors() {
         let good = MockRoblox::default().valid("a", 1, "a").valid("b", 2, "b");
         let db = Mutex::new(Db::memory());
-        add(&good, &db, &lines("a\nb"), None).await;
+        add(&good, &db, &lines("a\nb"), &[]).await;
         let ids: Vec<i64> = db
             .lock()
             .unwrap()
@@ -230,7 +230,7 @@ mod tests {
             .valid("b", 2, "b")
             .valid("c", 3, "c");
         let db = Arc::new(Mutex::new(Db::memory()));
-        add(&api, &db, &lines("a\nb\nc"), None).await;
+        add(&api, &db, &lines("a\nb\nc"), &[]).await;
         let ids: Vec<i64> = db
             .lock()
             .unwrap()
@@ -264,7 +264,7 @@ mod tests {
         };
         db.lock()
             .unwrap()
-            .upsert_account(&user, b"not-dpapi", None, 0)
+            .upsert_account(&user, b"not-dpapi", &[], 0)
             .unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let sink = seen.clone();

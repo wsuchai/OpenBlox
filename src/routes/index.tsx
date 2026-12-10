@@ -31,7 +31,7 @@ function AccountsPage() {
   }, [])
 
   const groups = useMemo(
-    () => [...new Set(list.map((a) => a.group).filter((g): g is string => !!g))].sort(),
+    () => [...new Set(list.flatMap((a) => a.groups))].sort((a, b) => a.localeCompare(b)),
     [list],
   )
 
@@ -130,7 +130,7 @@ function AccountsPage() {
       )}
 
       <AddAccountsDialog open={adding} onOpenChange={setAdding} groups={groups} />
-      <EditAccountDialog account={editing} onClose={() => setEditing(null)} />
+      <EditAccountDialog account={editing} groups={groups} onClose={() => setEditing(null)} />
     </>
   )
 }
