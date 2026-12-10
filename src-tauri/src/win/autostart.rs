@@ -60,8 +60,9 @@ fn remove_matching(subkey: &str) -> AppResult<Vec<String>> {
     for index in 0.. {
         let mut name = vec![0u16; 16_384];
         let mut name_len = name.len() as u32;
-        let mut data = vec![0u8; 64 * 1024];
-        let mut data_len = data.len() as u32;
+        // u16 buffer: string values are UTF-16, and the API counts bytes.
+        let mut data = vec![0u16; 32 * 1024];
+        let mut data_len = (data.len() * 2) as u32;
         let mut kind = 0u32;
         let err = unsafe {
             RegEnumValueW(
@@ -71,7 +72,7 @@ fn remove_matching(subkey: &str) -> AppResult<Vec<String>> {
                 &mut name_len,
                 None,
                 Some(&mut kind),
-                Some(data.as_mut_ptr()),
+                Some(data.as_mut_ptr().cast()),
                 Some(&mut data_len),
             )
         };
@@ -84,12 +85,9 @@ fn remove_matching(subkey: &str) -> AppResult<Vec<String>> {
         if kind != REG_SZ.0 && kind != REG_EXPAND_SZ.0 {
             continue;
         }
-        let wide: Vec<u16> = data[..data_len as usize]
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-            .take_while(|&c| c != 0)
-            .collect();
-        if is_roblox_tray(&String::from_utf16_lossy(&wide)) {
+        let value = &data[..data_len as usize / 2];
+        let value = value.split(|&c| c == 0).next().unwrap_or_default();
+        if is_roblox_tray(&String::from_utf16_lossy(value)) {
             doomed.push(String::from_utf16_lossy(&name[..name_len as usize]));
         }
     }
