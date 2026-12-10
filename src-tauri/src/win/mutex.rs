@@ -44,10 +44,11 @@ pub fn acquire(names: &[String]) -> AppResult<Acquire> {
         };
         let handle = match created {
             Ok(handle) => handle,
-            // The name exists as another object type (e.g. another launcher made a mutex
-            // called ROBLOX_singletonEvent): someone else holds it.
+            // The name exists as another object type: a multi-instance tool (e.g. Potassium) made
+            // a mutex called ROBLOX_singletonEvent. Roblox's own check fails on it the same way,
+            // so the name is already neutralised and there is nothing to hold.
             Err(e) if e.code() == ERROR_INVALID_HANDLE.to_hresult() => {
-                existed = true;
+                tracing::info!(name = %name, "singleton name taken as another type; already bypassed");
                 continue;
             }
             Err(e) => {
@@ -85,11 +86,11 @@ mod tests {
     }
 
     #[test]
-    fn event_name_held_as_mutex_counts_as_running() {
+    fn event_name_taken_as_mutex_counts_as_held() {
         let name = format!("openblox_test_clash_{}_Event", std::process::id());
         let h = HSTRING::from(name.as_str());
         let other = Owned(unsafe { CreateMutexW(None, true, &h) }.unwrap());
-        assert!(matches!(acquire(&[name]).unwrap(), Acquire::RobloxRunning));
+        assert!(matches!(acquire(&[name]).unwrap(), Acquire::Held(_)));
         drop(other);
     }
 }
