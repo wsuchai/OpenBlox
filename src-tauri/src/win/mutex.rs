@@ -2,7 +2,9 @@
 //! Names come from settings (`singleton_names`) since Roblox can change them.
 
 use windows::core::HSTRING;
-use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
+use windows::Win32::Foundation::{
+    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_INVALID_HANDLE, HANDLE,
+};
 use windows::Win32::System::Threading::{CreateEventW, CreateMutexW};
 
 use crate::error::{AppError, AppResult};
@@ -35,12 +37,26 @@ pub fn acquire(names: &[String]) -> AppResult<Acquire> {
     let mut existed = false;
     for name in names {
         let h = HSTRING::from(name.as_str());
-        let handle = if name.ends_with("Event") {
+        let created = if name.ends_with("Event") {
             unsafe { CreateEventW(None, true, false, &h) }
         } else {
             unsafe { CreateMutexW(None, true, &h) }
-        }
-        .map_err(|e| AppError::Invalid(format!("could not create {name}: {}", e.message())))?;
+        };
+        let handle = match created {
+            Ok(handle) => handle,
+            // The name exists as another object type (e.g. another launcher made a mutex
+            // called ROBLOX_singletonEvent): someone else holds it.
+            Err(e) if e.code() == ERROR_INVALID_HANDLE.to_hresult() => {
+                existed = true;
+                continue;
+            }
+            Err(e) => {
+                return Err(AppError::Invalid(format!(
+                    "could not create {name}: {}",
+                    e.message()
+                )))
+            }
+        };
         existed |= unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
         handles.push(Owned(handle));
     }
@@ -66,5 +82,14 @@ mod tests {
         assert!(matches!(acquire(&names).unwrap(), Acquire::RobloxRunning));
         drop(guard);
         assert!(matches!(acquire(&names).unwrap(), Acquire::Held(_)));
+    }
+
+    #[test]
+    fn event_name_held_as_mutex_counts_as_running() {
+        let name = format!("openblox_test_clash_{}_Event", std::process::id());
+        let h = HSTRING::from(name.as_str());
+        let other = Owned(unsafe { CreateMutexW(None, true, &h) }.unwrap());
+        assert!(matches!(acquire(&[name]).unwrap(), Acquire::RobloxRunning));
+        drop(other);
     }
 }

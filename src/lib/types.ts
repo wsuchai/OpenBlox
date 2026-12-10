@@ -33,9 +33,9 @@ export type Settings = {
   max_concurrent: number
   multi_instance: boolean
   auto_rejoin: boolean
+  block_roblox_tray: boolean
   fps_cap: number | null
   windows: { auto_arrange: boolean; grid: string; cell: string }
-  ram_trim: { enabled: boolean; interval_secs: number }
   singleton_names: string[]
   minimize_to_tray: boolean
   player_path: string | null

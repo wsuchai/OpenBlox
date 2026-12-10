@@ -45,6 +45,29 @@ pub fn kill_all_roblox() -> u32 {
         .count() as u32
 }
 
+/// Kills Roblox's windowless tray player (`--launch-to-tray`) and waits for it to exit, so its
+/// single-instance objects are gone when this returns. Game clients are left alone.
+pub fn kill_roblox_tray() -> u32 {
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_cmd(sysinfo::UpdateKind::OnlyIfNotSet),
+    );
+    sys.processes()
+        .values()
+        .filter(|p| p.name().eq_ignore_ascii_case(PLAYER))
+        .filter(|p| p.cmd().iter().any(|a| a == "--launch-to-tray"))
+        .filter(|p| {
+            let killed = p.kill();
+            if killed {
+                p.wait();
+            }
+            killed
+        })
+        .count() as u32
+}
+
 /// Executable paths of running Roblox clients (to find their version folders).
 pub fn roblox_exes() -> Vec<std::path::PathBuf> {
     let mut sys = System::new();

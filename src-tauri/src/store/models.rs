@@ -77,22 +77,6 @@ impl Default for WindowSettings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct RamTrim {
-    pub enabled: bool,
-    pub interval_secs: u64,
-}
-
-impl Default for RamTrim {
-    fn default() -> Self {
-        RamTrim {
-            enabled: false,
-            interval_secs: 120,
-        }
-    }
-}
-
 /// A saved game the launch bar can pick, e.g. "Blox Fruits" → 2753915549.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GamePreset {
@@ -111,9 +95,10 @@ pub struct Settings {
     pub max_concurrent: u32,
     pub multi_instance: bool,
     pub auto_rejoin: bool,
+    /// Closes Roblox's windowless tray player and removes the login entry that starts it.
+    pub block_roblox_tray: bool,
     pub fps_cap: Option<u32>,
     pub windows: WindowSettings,
-    pub ram_trim: RamTrim,
     /// Kernel object names Roblox uses for its single-instance check; kept in config, not hard-coded.
     pub singleton_names: Vec<String>,
     /// Closing the window hides OpenBlox to the tray instead of quitting.
@@ -138,9 +123,9 @@ impl Default for Settings {
             max_concurrent: 10,
             multi_instance: true,
             auto_rejoin: false,
+            block_roblox_tray: false,
             fps_cap: None,
             windows: WindowSettings::default(),
-            ram_trim: RamTrim::default(),
             minimize_to_tray: true,
             player_path: None,
             last_player_path: None,
@@ -167,9 +152,6 @@ impl Settings {
         }
         if crate::win::windows::parse_pair(&self.windows.cell).is_none() {
             return Err("cell size must look like 480x270".into());
-        }
-        if self.ram_trim.interval_secs < 30 {
-            return Err("RAM trim interval must be at least 30 seconds".into());
         }
         if let Some(fps) = self.fps_cap {
             if !(15..=360).contains(&fps) {

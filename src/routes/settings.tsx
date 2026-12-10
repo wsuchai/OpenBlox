@@ -127,23 +127,6 @@ function SettingsPage() {
                 set({ fps_cap: Number.isNaN(n) ? null : n })
               }}
             />
-            <SwitchRow
-              id="ram"
-              label="Trim RAM"
-              hint="Frees memory; may stutter briefly."
-              checked={draft.ram_trim.enabled}
-              onChange={(v) => set({ ram_trim: { ...draft.ram_trim, enabled: v } })}
-            />
-            {draft.ram_trim.enabled && (
-              <SliderRow
-                label="Trim every"
-                unit="s"
-                min={30}
-                max={600}
-                value={draft.ram_trim.interval_secs}
-                onChange={(v) => set({ ram_trim: { ...draft.ram_trim, interval_secs: v } })}
-              />
-            )}
           </Section>
 
           <Section title="App">
@@ -152,6 +135,13 @@ function SettingsPage() {
               label="Close to tray"
               checked={draft.minimize_to_tray}
               onChange={(v) => set({ minimize_to_tray: v })}
+            />
+            <SwitchRow
+              id="block-roblox-tray"
+              label="Stop Roblox running in the background"
+              hint="Closes Roblox's tray process and removes it from Windows startup."
+              checked={draft.block_roblox_tray}
+              onChange={(v) => set({ block_roblox_tray: v })}
             />
             <div className="flex items-center justify-between gap-4">
               <Label>Version {version ?? 'dev'}</Label>

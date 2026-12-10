@@ -31,6 +31,8 @@ pub fn run() {
 
             // Multi-instance is taken when the switch is on, not at launch time.
             let settings = state.db.lock().unwrap().get_settings()?;
+            // Before multi-instance: the tray player holds the objects it needs.
+            commands::system::block_roblox_tray(&settings);
             if settings.multi_instance {
                 match commands::system::apply_multi_instance(
                     &state,

@@ -19,6 +19,7 @@ pub fn launch_accounts(
     let settings = state.db.lock().unwrap().get_settings()?;
     if settings.multi_instance && state.singleton.lock().unwrap().is_none() {
         // Whatever held the lock at startup may be gone now: try again before refusing.
+        crate::commands::system::block_roblox_tray(&settings);
         crate::commands::system::apply_multi_instance(&state, true, &settings.singleton_names)?;
         let active = state.singleton.lock().unwrap().is_some();
         if !active && ids.len() > 1 {

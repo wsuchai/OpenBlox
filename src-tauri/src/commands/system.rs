@@ -7,7 +7,7 @@ use crate::roblox::fps;
 use crate::state::AppState;
 use crate::store::models::Settings;
 use crate::win::mutex::{self, Acquire};
-use crate::win::{memory, windows};
+use crate::win::windows;
 
 #[derive(Serialize)]
 pub struct Killed {
@@ -20,6 +20,25 @@ pub fn close_all_roblox(state: State<'_, AppState>) -> Killed {
     let killed = process::kill_all_roblox();
     tracing::info!(killed, "close_all_roblox");
     Killed { killed }
+}
+
+/// With `block_roblox_tray` on: closes Roblox's tray player and deletes its login entry.
+/// Roblox may write the entry back, so this runs again on every housekeeping tick.
+pub fn block_roblox_tray(s: &Settings) {
+    if !s.block_roblox_tray {
+        return;
+    }
+    let killed = process::kill_roblox_tray();
+    if killed > 0 {
+        tracing::info!(killed, "closed Roblox tray player");
+    }
+    match crate::win::autostart::remove_roblox_tray() {
+        Ok(removed) if !removed.is_empty() => {
+            tracing::info!(?removed, "removed Roblox tray login entry")
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, "removing Roblox tray login entry"),
+    }
 }
 
 #[derive(Serialize)]
@@ -138,22 +157,12 @@ pub fn apply_fps_cap(fps: Option<u32>) -> bool {
     }
 }
 
-/// Runs every watcher tick (blocking thread): auto-arrange when the running set changes, RAM trim on its interval.
+/// Runs every watcher tick (blocking thread): auto-arrange when the running set changes.
+#[derive(Default)]
 pub struct Housekeeping {
     arranged: Vec<u32>,
     /// Player path already checked for the current set of clients.
     learned: bool,
-    last_trim: std::time::Instant,
-}
-
-impl Default for Housekeeping {
-    fn default() -> Self {
-        Housekeeping {
-            arranged: Vec::new(),
-            learned: false,
-            last_trim: std::time::Instant::now(),
-        }
-    }
 }
 
 impl Housekeeping {
@@ -172,6 +181,7 @@ impl Housekeeping {
     }
 
     pub fn tick(&mut self, s: &Settings, running: &[u32]) {
+        block_roblox_tray(s);
         if running.is_empty() {
             self.learned = false;
         }
@@ -185,12 +195,6 @@ impl Housekeeping {
         }
         if running.is_empty() {
             self.arranged.clear();
-        }
-        let every = std::time::Duration::from_secs(s.ram_trim.interval_secs.max(30));
-        if s.ram_trim.enabled && !running.is_empty() && self.last_trim.elapsed() >= every {
-            self.last_trim = std::time::Instant::now();
-            let n = memory::trim(running);
-            tracing::info!(trimmed = n, "ram trim");
         }
     }
 }
